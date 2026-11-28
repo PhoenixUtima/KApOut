@@ -4,7 +4,7 @@
 // Pour chaque tâche, on prend l'instance la moins utilisée aujourd'hui. Les clés restent sur ce PC.
 import {
   type Question, type TypeQuestion, type Quiz, type Playlist, type Difficulte, type InstanceIA, type RoleIA, type RepartitionNiveaux,
-  normaliserQuiz, MUSIQUES, PLAYLISTS, DIFFICULTES, fichesPourIA, instancesPour, jourQuota
+  normaliserQuiz, MUSIQUES, PLAYLISTS, DIFFICULTES, fichesPourIA, instancesPour, jourQuota, modeleSature
 } from '@kapout/shared';
 import { chercherCommons, candidatsCommons, telecharger, type TrouveCommons } from './commons';
 
@@ -27,7 +27,7 @@ export interface DemandeIA {
 export interface GestionIA {
   liste(): InstanceIA[];
   modeleDefaut(): string;
-  noter(id: string, n: { appel?: boolean; sature?: boolean; erreur?: string }): void;
+  noter(id: string, n: { modele?: string; appel?: boolean; sature?: boolean; erreur?: string }): void;
 }
 
 /** enregistrement des médias trouvés (Donnees\Medias) */
@@ -104,7 +104,8 @@ const modeleValide = (m?: string) => (m && /^gemini[\w.-]*$/i.test(m.trim()) ? m
  * (la moins utilisée d'abord), et pour chacune les modèles de secours si le modèle n'existe pas ou est surchargé.
  */
 async function appelGemini(g: GestionIA, role: RoleIA, texte: string, schema: object, temperature: number, eviter?: string): Promise<{ donnees: any; instance: InstanceIA }> {
-  const candidates = instancesPour(g.liste(), role, jourQuota(), eviter);
+  const jour = jourQuota();
+  const candidates = instancesPour(g.liste(), role, jour, eviter, modeleValide(g.modeleDefaut()));
   if (!candidates.length) throw new Error('cleManquante');
   const corps = JSON.stringify({
     contents: [{ role: 'user', parts: [{ text: texte }] }],
@@ -112,10 +113,13 @@ async function appelGemini(g: GestionIA, role: RoleIA, texte: string, schema: ob
   });
   let derniere = 'erreurIA';
   for (const inst of candidates) {
-    const modeles = [modeleValide(inst.modele), modeleValide(g.modeleDefaut()), ...MODELES_SECOURS].filter((m, i, t): m is string => !!m && t.indexOf(m) === i);
+    // modèles à essayer, sans ceux dont cette clé a déjà épuisé le quota du jour (Google compte par modèle)
+    const modeles = [modeleValide(inst.modele), modeleValide(g.modeleDefaut()), ...MODELES_SECOURS]
+      .filter((m, i, t): m is string => !!m && t.indexOf(m) === i && !modeleSature(inst, m, jour));
+    if (!modeles.length) derniere = 'quota';
     instance: for (const m of modeles) {
       let r: Response;
-      g.noter(inst.id, { appel: true });
+      g.noter(inst.id, { modele: m, appel: true });
       try {
         r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': inst.cle }, body: corps,
@@ -132,7 +136,11 @@ async function appelGemini(g: GestionIA, role: RoleIA, texte: string, schema: ob
         if (/API_KEY|key/i.test(t)) { g.noter(inst.id, { erreur: 'cleInvalide' }); derniere = 'cleInvalide'; break instance; }
         derniere = 'erreurIA'; continue;
       }
-      if (r.status === 429) { g.noter(inst.id, { sature: true }); derniere = 'quota'; break instance; }  // cette clé a fini son quota : instance suivante
+      if (r.status === 429) {
+        // quota du jour de ce modèle épuisé (« …PerDay… ») : on le retient ; limite par minute : juste passer au modèle suivant
+        if (/PerDay/i.test(await r.text().catch(() => ''))) g.noter(inst.id, { modele: m, sature: true });
+        derniere = 'quota'; continue;
+      }
       if (!r.ok) { derniere = r.status === 503 ? 'quota' : 'erreurIA'; continue; }                    // 503 = surchargé : modèle suivant
       const j: any = await r.json();
       const texteRep = j?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '';

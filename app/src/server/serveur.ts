@@ -8,7 +8,7 @@ import { randomInt } from 'crypto';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { Server, type Socket } from 'socket.io';
 import {
-  type ClientVersServeur, type ServeurVersClient, type DonneesSocket, type Equipe, MOTS_INTERDITS_DEFAUT, normaliserQuiz, jourQuota, usageInstance, ROLES_IA, type InstanceIA, type InstanceIAPublique } from '@kapout/shared';
+  type ClientVersServeur, type ServeurVersClient, type DonneesSocket, type Equipe, MOTS_INTERDITS_DEFAUT, normaliserQuiz, jourQuota, usageInstance, principalDe, limiteModele, limiteGoogle, ROLES_IA, type InstanceIA, type InstanceIAPublique } from '@kapout/shared';
 import { Partie, type Notification } from './partie';
 import { Stockage } from './stockage';
 import { cartesReseau, adresseLocale } from './reseau';
@@ -125,7 +125,18 @@ export function creerServeur(ctx: Contexte) {
   /* ---------- instances IA (plusieurs clés Gemini) ---------- */
   const publiques = (): InstanceIAPublique[] => {
     const jour = jourQuota();
-    return ctx.params().geminiInstances.map(({ cle, ...i }) => ({ ...i, appels: i.jour === jour ? i.appels : 0, sature: i.jour === jour && i.sature, fin: '••••' + cle.slice(-4), usage: usageInstance(i, jour) }));
+    const defaut = ctx.params().geminiModele;
+    return ctx.params().geminiInstances.map(({ cle, modeles, ...i }) => {
+      const p = principalDe(i, defaut);
+      const aujourdhui = i.jour === jour ? modeles : {};
+      const details = [p, ...Object.keys(aujourdhui).filter((m) => m !== p)].map((m) => ({
+        modele: m, appels: aujourdhui[m]?.appels || 0, limite: limiteModele(i, m, defaut), sature: !!aujourdhui[m]?.sature
+      }));
+      return {
+        ...i, appels: i.jour === jour ? i.appels : 0, fin: '••••' + cle.slice(-4), usage: usageInstance({ ...i, modeles }, jour, defaut),
+        principal: p, limiteGoogle: limiteGoogle(p), limiteEffective: limiteModele(i, p, defaut), sature: details[0].sature, details
+      };
+    });
   };
   const majInstances = (f: (l: InstanceIA[]) => InstanceIA[]) => ctx.majParams({ geminiInstances: nettoyerInstances(f(ctx.params().geminiInstances.map((i) => ({ ...i })))) });
   const gestion: GestionIA = {
@@ -134,8 +145,13 @@ export function creerServeur(ctx: Contexte) {
     noter: (id, n) => majInstances((l) => l.map((i) => {
       if (i.id !== id) return i;
       const jour = jourQuota();
-      const x = i.jour === jour ? i : { ...i, jour, appels: 0, sature: false };
-      return { ...x, appels: x.appels + (n.appel ? 1 : 0), sature: x.sature || !!n.sature, erreur: n.erreur ?? x.erreur };
+      const x = i.jour === jour ? i : { ...i, jour, appels: 0, modeles: {} };
+      const modeles = { ...x.modeles };
+      if (n.modele) {
+        const c = modeles[n.modele] || { appels: 0, sature: false };
+        modeles[n.modele] = { appels: c.appels + (n.appel ? 1 : 0), sature: c.sature || !!n.sature };
+      }
+      return { ...x, appels: x.appels + (n.appel ? 1 : 0), modeles, erreur: n.erreur ?? x.erreur };
     }))
   };
   const medias = { image: (b: Buffer) => stockage.enregistrerImage(b), son: (b: Buffer, e: string) => stockage.enregistrerSon(b, e) };
@@ -146,7 +162,7 @@ export function creerServeur(ctx: Contexte) {
     const cle = String(b.cle || '').trim();
     if (!/^[\w.-]{20,200}$/.test(cle)) throw new Error('cleInvalide');
     if (ctx.params().geminiInstances.some((i) => i.cle === cle)) throw new Error('cleDejaLa');
-    majInstances((l) => [...l, { id: '', nom: String(b.nom || '').trim() || `Clé ${l.length + 1}`, cle, modele: String(b.modele || ''), limite: Number(b.limite) || 250, roles: Array.isArray(b.roles) ? b.roles : [...ROLES_IA], actif: true, jour: '', appels: 0, sature: false, erreur: '' }]);
+    majInstances((l) => [...l, { id: '', nom: String(b.nom || '').trim() || `Clé ${l.length + 1}`, cle, modele: String(b.modele || ''), limite: Number(b.limite) || 0, roles: Array.isArray(b.roles) ? b.roles : [...ROLES_IA], actif: true, jour: '', appels: 0, modeles: {}, erreur: '' }]);
     return publiques();
   }));
   api.put('/ia/instances/:id', (req, res) => envoyer(res, () => {
@@ -158,7 +174,7 @@ export function creerServeur(ctx: Contexte) {
       ...(b.limite != null ? { limite: Number(b.limite) } : {}),
       ...(Array.isArray(b.roles) ? { roles: b.roles } : {}),
       ...(typeof b.actif === 'boolean' ? { actif: b.actif } : {}),
-      ...(b.remettre ? { appels: 0, sature: false, erreur: '' } : {})
+      ...(b.remettre ? { appels: 0, modeles: {}, erreur: '' } : {})
     })));
     return publiques();
   }));

@@ -1,7 +1,7 @@
 // KApOut — réglages enregistrés dans parametres.json (à côté du dossier programme).
 import fs from 'fs';
 import crypto from 'crypto';
-import { ROLES_IA, type InstanceIA } from '@kapout/shared';
+import { ROLES_IA, type InstanceIA, type CompteModele } from '@kapout/shared';
 
 export interface Parametres {
   cinematique: boolean;
@@ -64,6 +64,16 @@ export function nettoyerParams(p: any): Parametres {
   };
 }
 
+function compteurs(v: unknown): Record<string, CompteModele> {
+  const r: Record<string, CompteModele> = {};
+  if (!v || typeof v !== 'object') return r;
+  for (const [m, c] of Object.entries(v as Record<string, any>).slice(0, 12)) {
+    if (!/^gemini[\w.-]{0,70}$/i.test(m)) continue;
+    r[m] = { appels: Number.isFinite(+c?.appels) && +c.appels >= 0 ? Math.round(+c.appels) : 0, sature: c?.sature === true };
+  }
+  return r;
+}
+
 /** nettoie la liste des instances IA ; l'ancienne clé unique devient « Clé 1 » (tous les rôles) */
 export function instances(v: unknown, ancienne = ''): InstanceIA[] {
   const s = (x: unknown, max: number) => (typeof x === 'string' ? x.trim().slice(0, max) : '');
@@ -72,16 +82,17 @@ export function instances(v: unknown, ancienne = ''): InstanceIA[] {
     nom: s(i?.nom, 40) || `Clé ${k + 1}`,
     cle: s(i?.cle, 200),
     modele: /^gemini[\w.-]*$/i.test(s(i?.modele, 80)) ? s(i?.modele, 80) : '',
-    limite: Number.isFinite(+i?.limite) && +i.limite >= 1 ? Math.min(100000, Math.round(+i.limite)) : 250,
+    // 0 = limite réelle de Google ; 250 était la valeur par défaut (arbitraire) de l'ancien format (sans « modeles »)
+    limite: Number.isFinite(+i?.limite) && +i.limite >= 1 && !(i?.modeles === undefined && +i.limite === 250) ? Math.min(100000, Math.round(+i.limite)) : 0,
     roles: Array.isArray(i?.roles) ? ROLES_IA.filter((r) => i.roles.includes(r)) : [...ROLES_IA],
     actif: i?.actif !== false,
     jour: s(i?.jour, 10),
     appels: Number.isFinite(+i?.appels) && +i.appels >= 0 ? Math.round(+i.appels) : 0,
-    sature: i?.sature === true,
+    modeles: compteurs(i?.modeles),
     erreur: s(i?.erreur, 40)
   })).filter((i) => i.cle);
   if (ancienne && !l.some((i) => i.cle === ancienne)) {
-    l.unshift({ id: crypto.randomBytes(5).toString('hex'), nom: 'Clé 1', cle: ancienne, modele: '', limite: 250, roles: [...ROLES_IA], actif: true, jour: '', appels: 0, sature: false, erreur: '' });
+    l.unshift({ id: crypto.randomBytes(5).toString('hex'), nom: 'Clé 1', cle: ancienne, modele: '', limite: 0, roles: [...ROLES_IA], actif: true, jour: '', appels: 0, modeles: {}, erreur: '' });
   }
   return l;
 }

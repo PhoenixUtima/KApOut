@@ -55,7 +55,15 @@ export function InstancesIA({ notifier }: Props) {
             <div className="h-3 flex-1 bg-gray-100">
               <div className="h-full transition-all" style={{ width: `${Math.round(i.usage * 100)}%`, background: couleurUsage(i.usage) }} />
             </div>
-            <span className="w-56 whitespace-nowrap text-right text-sm font-black" style={{ color: couleurUsage(i.usage) }}>{I.usage(Math.round(i.usage * 100), i.appels, i.limite)}</span>
+            <span className="w-56 whitespace-nowrap text-right text-sm font-black" style={{ color: couleurUsage(i.usage) }}>{I.usage(Math.round(i.usage * 100), i.details[0]?.appels || 0, i.limiteEffective)}</span>
+          </div>
+          {/* détail par modèle : Google compte le quota de chaque modèle à part */}
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs font-bold text-gray-500">
+            {i.details.map((d) => (
+              <span key={d.modele} className={d.sature ? 'text-[#b0102a]' : ''}>
+                <span className="font-mono">{d.modele}</span> {I.parModele(d.appels, d.limite)}{d.sature ? ` · ${I.sature}` : ''}
+              </span>
+            ))}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className="mr-1 text-xs font-black text-gray-500">{I.roles}</span>
@@ -71,8 +79,9 @@ export function InstancesIA({ notifier }: Props) {
             })}
             <span className="flex-1" />
             <label className="flex items-center gap-1 text-xs font-black text-gray-500">{I.limite}
-              <input type="number" min={1} className="champ !w-20 !px-2 !py-1 text-sm" defaultValue={i.limite}
-                onBlur={(e) => { const v = Math.round(+e.target.value); if (v >= 1 && v !== i.limite) maj(i.id, { limite: v }); }} />
+              <input type="number" min={0} className="champ !w-24 !px-2 !py-1 text-sm" defaultValue={i.limite || ''} title={I.limiteAide(i.limiteGoogle)}
+                placeholder={I.limiteAuto(i.limiteGoogle)}
+                onBlur={(e) => { const t = e.target.value.trim(); const v = t ? Math.round(+t) : 0; if (Number.isFinite(v) && v >= 0 && v !== i.limite) maj(i.id, { limite: v }); }} />
             </label>
             <label className="flex items-center gap-1 text-xs font-black text-gray-500">{I.modele}
               <input className="champ !w-40 !px-2 !py-1 font-mono text-xs" defaultValue={i.modele} placeholder={I.modeleDefaut}

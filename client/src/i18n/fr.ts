@@ -203,6 +203,9 @@ export const fr = {
     ajouter: 'Ajouter', ajoutee: 'Clé ajoutée', active: 'Active', remettre: 'Remettre le compteur du jour à zéro',
     cleRefusee: 'Clé refusée par Google', sature: 'Quota du jour atteint',
     usage: (p: number, n: number, l: number) => `${p} % · ${n} / ${l} aujourd’hui`,
+    parModele: (n: number, l: number) => `${n} / ${l}`,
+    limiteAuto: (l: number) => `${l} (Google)`,
+    limiteAide: (l: number) => `Vide = limite gratuite réelle de Google pour ce modèle (environ ${l} requêtes par jour, indicatif). Mets ta propre valeur si ton projet Google a une autre limite (compte payant…).`,
     roles: 'Rôles :', limite: 'Limite / jour', modele: 'Modèle', modeleDefaut: 'par défaut',
     nomPlaceholder: (n: number) => `Clé ${n}`, clePlaceholder: 'Clé API Gemini',
     role: { redaction: 'Rédaction', verification: 'Vérification', images: 'Images', sons: 'Sons', musiques: 'Musiques' },
@@ -211,7 +214,7 @@ export const fr = {
       images: 'Trouve une image pour chaque question (Wikimedia Commons)', sons: 'Trouve un bruitage en lien avec la question (Wikimedia Commons)',
       musiques: 'Choisit la musique de chaque question'
     },
-    aide: 'Pour chaque tâche, KApOut prend la clé la moins utilisée aujourd’hui parmi celles qui ont ce rôle (toutes si aucune ne l’a). Si une clé atteint son quota, la suivante prend le relais. Le compteur repart à zéro chaque jour à 9 h (minuit en Californie, comme chez Google). L’offre gratuite de Google limite chaque clé à quelques centaines d’appels par jour.'
+    aide: 'Pour chaque tâche, KApOut prend la clé la moins utilisée aujourd’hui parmi celles qui ont ce rôle (toutes si aucune ne l’a). Les limites affichées sont les limites gratuites réelles de Google (indicatives : environ 20 requêtes par jour pour les modèles Flash, 500 pour les Flash-Lite ; la valeur exacte de ton projet est dans Google AI Studio, rubrique Usage). Google compte chaque modèle à part : quand le modèle principal est épuisé, KApOut passe à un modèle plus léger, puis à la clé suivante. Attention : les clés d’un même projet Google partagent le même quota ; crée chaque clé dans un projet différent (« Create API key in new project »). Les compteurs repartent à zéro chaque jour à 9 h (minuit en Californie, comme chez Google).'
   },
   rapports: {
     titre: 'Rapports des parties', aucun: 'Aucune partie jouée pour l’instant.', joueurs: (n: number) => `${n} joueur${n > 1 ? 's' : ''}`,
