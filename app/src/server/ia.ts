@@ -51,7 +51,8 @@ const PROPRIETES_QUESTION = {
   acceptees: { type: 'ARRAY', items: { type: 'STRING' } },
   curseur: {
     type: 'OBJECT',
-    properties: { min: { type: 'NUMBER' }, max: { type: 'NUMBER' }, pas: { type: 'NUMBER' }, unite: { type: 'STRING' }, bonne: { type: 'NUMBER' }, tolerance: { type: 'NUMBER' } }
+    properties: { min: { type: 'NUMBER' }, max: { type: 'NUMBER' }, pas: { type: 'NUMBER' }, unite: { type: 'STRING' }, bonne: { type: 'NUMBER' }, tolerance: { type: 'NUMBER' } },
+    required: ['min', 'max', 'pas', 'unite', 'bonne', 'tolerance']
   },
   elements: { type: 'ARRAY', items: { type: 'STRING' } }
 };
@@ -66,7 +67,7 @@ const REGLES_TYPES = [
   `- "quiz" : exactement 4 réponses courtes (max 60 caractères), une seule correcte (correcte=true), les autres plausibles.`,
   `- "vraifaux" : reponses = [{"texte":"Vrai","correcte":...},{"texte":"Faux","correcte":...}].`,
   `- "texte" : réponse courte d'un ou deux mots ; acceptees = les orthographes acceptables.`,
-  `- "curseur" : réponse numérique ; min, max, pas, unite, bonne, tolerance (0 si valeur exacte).`,
+  `- "curseur" : réponse numérique. L'objet "curseur" est OBLIGATOIRE : bonne = la vraie réponse (nombre exact), min et max = bornes du curseur qui encadrent largement la réponse SANS la mettre au milieu, pas = précision (1 en général), unite (ex. "m", "km", "ans", "%"), tolerance = écart accepté (0 si valeur exacte). Exemple pour la hauteur de la tour Eiffel : {"min":100,"max":600,"pas":1,"unite":"m","bonne":330,"tolerance":15}. Ne mets pas la réponse dans "reponses".`,
   `- "puzzle" : elements = 4 éléments courts dans le BON ordre (chronologique, taille…), et la question dit selon quel ordre.`,
   `- "sondage" : 2 à 4 réponses, toutes correcte=false.`,
   `- Question claire, max 120 caractères. Faits exacts et vérifiables uniquement.`
@@ -151,8 +152,39 @@ async function appelGemini(g: GestionIA, role: RoleIA, texte: string, schema: ob
   throw new Error(derniere);
 }
 
+/**
+ * Question « curseur » : l'IA oublie parfois l'objet curseur (le curseur restait alors à 50 sur 0–100) ou donne
+ * des bornes incohérentes. On récupère la réponse où elle l'a mise et on recalcule des bornes ; null = inutilisable.
+ */
+export function reparerCurseur(q: any, hasard = Math.random): any | null {
+  if (q?.type !== 'curseur') return q;
+  const c: any = q.curseur && typeof q.curseur === 'object' ? { ...q.curseur } : {};
+  const nb = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v.replace(/\s/g, '').replace(',', '.')) : NaN);
+  const extraire = (v: unknown) => { const m = String(v ?? '').replace(/(\d)[\s\u00a0\u202f](?=\d{3}(\D|$))/g, '$1').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : NaN; };
+  let bonne = nb(c.bonne);
+  if (!Number.isFinite(bonne)) {
+    const pistes = [q.bonne, q.valeur, ...(Array.isArray(q.acceptees) ? q.acceptees : []), ...(Array.isArray(q.reponses) ? q.reponses.filter((r: any) => r?.correcte).map((r: any) => r.texte) : [])];
+    bonne = pistes.map(extraire).find(Number.isFinite) ?? NaN;
+  }
+  if (!Number.isFinite(bonne)) return null;
+  let min = nb(c.min), max = nb(c.max), pas = nb(c.pas);
+  const decimales = (String(bonne).split('.')[1] || '').length;
+  if (!(pas > 0) || Math.abs((bonne - (Number.isFinite(min) ? min : 0)) / pas - Math.round((bonne - (Number.isFinite(min) ? min : 0)) / pas)) > 1e-6) pas = decimales ? 10 ** -Math.min(decimales, 3) : 1;
+  // bornes absentes, incohérentes, ou réponse pile au milieu (trop facile à deviner) : on en recalcule
+  const milieu = Number.isFinite(min) && Number.isFinite(max) && Math.abs(bonne - (min + max) / 2) < (max - min) * 0.02;
+  if (!(Number.isFinite(min) && Number.isFinite(max) && min < max && bonne >= min && bonne <= max) || milieu) {
+    const arrondi = (x: number) => { const p = 10 ** Math.floor(Math.log10(Math.max(Math.abs(x), 1))); return Math.ceil(x / p) * p; };
+    const annee = Number.isInteger(bonne) && bonne >= 1000 && bonne <= 2100 && /ann[ée]e|quand|si[èe]cle/i.test(String(q.texte || ''));
+    if (annee) { min = Math.floor((bonne - 20 - hasard() * 80) / 10) * 10; max = min + (hasard() < 0.5 ? 150 : 200); }
+    else if (bonne >= 0) { min = 0; max = arrondi(Math.max(bonne, 1) * (1.4 + hasard() * 1.4)); if (max <= bonne) max = arrondi(bonne * 2); }
+    else { max = 0; min = -arrondi(-bonne * (1.4 + hasard() * 1.4)); }
+  }
+  const tolerance = nb(c.tolerance);
+  return { ...q, reponses: undefined, acceptees: undefined, curseur: { min, max, pas, unite: typeof c.unite === 'string' ? c.unite : '', bonne, tolerance: tolerance >= 0 ? tolerance : 0 } };
+}
+
 const nettoyer = (qs: any[], temps: number, defaut: Difficulte) =>
-  normaliserQuiz({ titre: 'IA', questions: qs.map((q: any) => ({ ...q, temps, points: q?.type === 'sondage' ? 'aucun' : 'standard', difficulte: DIFFICULTES.includes(q?.difficulte) ? q.difficulte : defaut })) })
+  normaliserQuiz({ titre: 'IA', questions: qs.map((q: any) => reparerCurseur(q)).filter(Boolean).map((q: any) => ({ ...q, temps, points: q?.type === 'sondage' ? 'aucun' : 'standard', difficulte: DIFFICULTES.includes(q?.difficulte) ? q.difficulte : defaut })) })
     .questions.filter((q) => q.texte.trim());
 
 const resume = (q: Question) => {
@@ -202,7 +234,8 @@ export async function genererQuestions(g: GestionIA, d: DemandeIA, medias?: Outi
     const v = await appelGemini(g, 'verification', texte, schema, 0.2, red.instance.id);
     const brut: any[] = Array.isArray(v.donnees?.questions) ? v.donnees.questions : [];
     if (brut.length !== questions.length) throw new Error('reponseIllisible');
-    const corrigees = nettoyer(brut, temps, defaut);
+    // un curseur abîmé par la vérification : on garde la version d'origine
+    const corrigees = nettoyer(brut.map((b, i) => (reparerCurseur(b) ? b : questions[i])), temps, defaut);
     if (corrigees.length !== questions.length) throw new Error('reponseIllisible');
     questions = questions.map((q, i) => ({ ...corrigees[i], id: q.id }));
     verifs = brut.map((x, i) => ({ id: questions[i].id, statut: ['ok', 'corrigee', 'douteuse'].includes(x?.statut) ? x.statut : 'ok', remarque: typeof x?.remarque === 'string' ? x.remarque.slice(0, 300) : '' }));

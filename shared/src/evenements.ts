@@ -80,9 +80,13 @@ export interface EtatPlateau {
   evenement: { id: number; pion: string; type: 'bonus' | 'malus' | 'recompense' | 'de'; cases: number } | null;
 }
 
+/** durées possibles de l'enchaînement automatique (secondes) */
+export const DUREES_AUTO = [5, 8, 10, 15, 20, 30] as const;
+
 export interface OptionsPartie {
   questionsAleatoires: boolean;
-  enchainementAuto: boolean;     // résultats / classement passent tout seuls après quelques secondes
+  enchainementAuto: boolean;     // résultats / classement passent tout seuls après « dureeAuto » secondes
+  dureeAuto: number;             // secondes (DUREES_AUTO)
   musique: boolean;
   playlist: Playlist;
 }

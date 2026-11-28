@@ -8,10 +8,9 @@ import {
   type Statistiques, type Correction, type QuestionPublique, type ReponseJoueur, type Rapport, type EtatPlateau,
   type Equipe, type PionPlateau, type Difficulte,
   pointsReponse, bonusSerie, comptePoints, estCorrecte, nettoyerReponse, questionJouable, problemesQuestion,
-  normaliserTexte, nettoyerPseudo, pseudoInjurieux, COULEURS_PIONS, MOTS_INTERDITS_DEFAUT, PLAYLISTS, caseApresDeplacement } from '@kapout/shared';
+  normaliserTexte, nettoyerPseudo, pseudoInjurieux, COULEURS_PIONS, MOTS_INTERDITS_DEFAUT, PLAYLISTS, DUREES_AUTO, caseApresDeplacement } from '@kapout/shared';
 
 export const DUREE_ANNONCE = 5000;
-export const DUREE_AUTO = 6000;       // enchaînement automatique des résultats / classement
 export const MAX_JOUEURS = 500;
 
 interface ReponseEnregistree {
@@ -39,7 +38,7 @@ export interface DepsPartie {
 }
 
 const DUREE_DE = 1600, DUREE_PAS = 1300, DUREE_EFFET = 2400;  // règles automatiques du plateau (ms)
-export const OPTIONS_DEFAUT: OptionsPartie = { questionsAleatoires: false, enchainementAuto: false, musique: true, playlist: 'melange' };
+export const OPTIONS_DEFAUT: OptionsPartie = { questionsAleatoires: false, enchainementAuto: true, dureeAuto: 10, musique: true, playlist: 'melange' };
 
 function melanger<T>(t: T[]): T[] {
   const a = t.slice();
@@ -361,7 +360,7 @@ export class Partie {
     if (this.estPlateau) this.verifierVictoire();
     this.phase = 'resultats';
     this.finPhase = null; this.dureePhase = null;
-    if (this.options.enchainementAuto) this.minuter(DUREE_AUTO, () => this.suivant());
+    this.programmerAuto();
     this.changement();
   }
 
@@ -393,8 +392,8 @@ export class Partie {
       case 'resultats':
         if (this.estPlateau) return this.retourPlateau();
         if (this.estDerniere()) return this.allerPodium();
-        this.phase = 'classement'; this.finPhase = null;
-        if (this.options.enchainementAuto) this.minuter(DUREE_AUTO, () => this.suivant());
+        this.phase = 'classement'; this.finPhase = null; this.dureePhase = null;
+        this.programmerAuto();
         return this.changement();
       case 'classement': return this.apresQuestion();
       case 'plateau':
@@ -447,17 +446,30 @@ export class Partie {
           else if (phase === 'reponses') this.terminerQuestion();
           else this.suivant();
         });
-      } else if (this.options.enchainementAuto && (this.phase === 'resultats' || this.phase === 'classement')) {
-        this.minuter(DUREE_AUTO, () => this.suivant());
-      }
+      } else this.programmerAuto();
       this.restantPause = null;
     }
     this.changement();
     if (!v) this.verifierToutLeMondeARepondu();
   }
 
+  /** enchaînement automatique : résultats / classement passent tout seuls (compte à rebours visible) */
+  private programmerAuto() {
+    if (!this.options.enchainementAuto || this.pause || (this.phase !== 'resultats' && this.phase !== 'classement')) return;
+    const ms = this.options.dureeAuto * 1000;
+    this.finPhase = Date.now() + ms; this.dureePhase = ms;
+    this.minuter(ms, () => this.suivant());
+  }
+
   changerOptions(o: Partial<OptionsPartie>) {
+    const avant = `${this.options.enchainementAuto}:${this.options.dureeAuto}`;
     if (typeof o.enchainementAuto === 'boolean') this.options.enchainementAuto = o.enchainementAuto;
+    if (typeof o.dureeAuto === 'number' && (DUREES_AUTO as readonly number[]).includes(o.dureeAuto)) this.options.dureeAuto = o.dureeAuto;
+    // changé pendant les résultats ou le classement : on relance (ou on arrête) le compte à rebours
+    if (avant !== `${this.options.enchainementAuto}:${this.options.dureeAuto}` && !this.pause && (this.phase === 'resultats' || this.phase === 'classement')) {
+      this.arreterMinuteur(); this.finPhase = null; this.dureePhase = null;
+      this.programmerAuto();
+    }
     if (typeof o.musique === 'boolean') this.options.musique = o.musique;
     if (typeof o.playlist === 'string' && (PLAYLISTS as string[]).includes(o.playlist)) this.options.playlist = o.playlist;
     if (typeof o.questionsAleatoires === 'boolean' && this.phase === 'lobby' && this.quiz.mode === 'classique') {

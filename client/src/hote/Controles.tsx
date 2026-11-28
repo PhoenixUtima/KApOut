@@ -7,13 +7,15 @@ import { BoutonPleinEcran } from '../composants/PleinEcran';
 import { Confirmation } from '../composants/Modale';
 import type { PropsEcran } from './Ecran';
 import { Icone } from '../composants/Icone';
-import { PLAYLISTS } from '@kapout/shared';
+import { PLAYLISTS, DUREES_AUTO } from '@kapout/shared';
+import { useRestant } from '../lib/horloge';
 
 export function Controles({ vue, socket, projectionOuverte, onAccueil }: PropsEcran) {
   const [muet, setMuet] = useState(sonCoupe());
   const [confirmer, setConfirmer] = useState(false);
   const p = vue.phase;
-
+  const auto = (p === 'resultats' || p === 'classement') && !vue.pause ? vue.finPhase : null;
+  const restantAuto = useRestant(auto);
 
   // raccourcis clavier : Espace / Entrée = suivant, P = pause
   useEffect(() => {
@@ -84,17 +86,27 @@ export function Controles({ vue, socket, projectionOuverte, onAccueil }: PropsEc
                 <input type="checkbox" checked={vue.options.questionsAleatoires} onChange={(e) => socket.emit('hote:options', { questionsAleatoires: e.target.checked })} /> {T.ecran.questionsAleatoires}
               </label>
             )}
-            <label className="flex items-center gap-2 rounded-lg bg-black/40 px-3 py-2 text-sm font-bold">
-              <input type="checkbox" checked={vue.options.enchainementAuto} onChange={(e) => socket.emit('hote:options', { enchainementAuto: e.target.checked })} /> {T.ecran.enchainementAuto}
-            </label>
             {vue.equipes && <button className="btn btn-noir !py-2 text-sm" onClick={() => socket.emit('hote:melangerEquipes')}>{T.ecran.melangerEquipes}</button>}
           </>
+        )}
+        {p !== 'podium' && p !== 'fin' && (
+          <div className="flex items-center gap-1 rounded-lg bg-black/40 px-2 py-1.5 text-sm font-bold" title={T.ecran.enchainementAide}>
+            <label className="flex items-center gap-2 px-1">
+              <input type="checkbox" checked={vue.options.enchainementAuto} onChange={(e) => socket.emit('hote:options', { enchainementAuto: e.target.checked })} /> {T.ecran.enchainementAuto}
+            </label>
+            {vue.options.enchainementAuto && (
+              <select className="bg-black/40 px-1 py-0.5 text-sm font-black text-white" value={vue.options.dureeAuto}
+                onChange={(e) => socket.emit('hote:options', { dureeAuto: Number(e.target.value) })} aria-label={T.ecran.dureeAuto}>
+                {DUREES_AUTO.map((d) => <option key={d} value={d} className="text-black">{T.ecran.secondes(d)}</option>)}
+              </select>
+            )}
+          </div>
         )}
         {pausable && <button className="btn btn-noir !py-2" onClick={() => socket.emit('hote:pause', !vue.pause)}>{vue.pause ? <><Icone nom="lecture" /> {T.ecran.reprendre}</> : <><Icone nom="pause" /> {T.ecran.pause}</>}</button>}
         {enCours && <button className="btn btn-noir !py-2 text-sm" onClick={() => setConfirmer(true)}>{T.ecran.terminer}</button>}
         {texte && (
           <button className="btn btn-blanc !py-2 px-8 text-lg" disabled={!action} onClick={() => action?.()} title={p === 'lobby' && !vue.joueurs.length ? T.ecran.pasDeJoueur : undefined}>
-            {texte}
+            {texte}{restantAuto != null ? ` (${Math.ceil(restantAuto / 1000)})` : ''}
           </button>
         )}
       </div>

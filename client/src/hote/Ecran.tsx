@@ -38,12 +38,25 @@ export function Ecran(p: PropsEcran) {
           <Phase {...p} />
         </motion.div>
       </AnimatePresence>
+      <BarreAuto vue={vue} />
       {vue.pause && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="absolute inset-0 z-30 flex items-center justify-center bg-black/60">
           <span className="rounded-2xl bg-white px-10 py-6 text-[6vmin] font-black text-k-violet shadow-2xl"><Icone nom="pause" className="mr-3 align-[-0.1em]" />{T.ecran.pause}</span>
         </motion.div>
       )}
       {p.controles && <Controles {...p} />}
+    </div>
+  );
+}
+
+/** compte à rebours de l'enchaînement automatique (résultats / classement), visible aussi sur l'écran projeté */
+function BarreAuto({ vue }: { vue: VueHote }) {
+  const actif = (vue.phase === 'resultats' || vue.phase === 'classement') && !vue.pause && vue.finPhase && vue.dureePhase;
+  const restant = useRestant(actif ? vue.finPhase : null);
+  if (!actif || restant == null) return null;
+  return (
+    <div className="pointer-events-none h-[0.8vmin] min-h-1 w-full shrink-0 bg-black/25">
+      <div className="h-full bg-white/80 transition-[width] duration-100 ease-linear" style={{ width: `${(restant / vue.dureePhase!) * 100}%` }} />
     </div>
   );
 }

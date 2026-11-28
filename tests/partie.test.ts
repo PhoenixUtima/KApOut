@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Partie, DUREE_ANNONCE, DUREE_AUTO } from '../app/src/server/partie';
+import { Partie, DUREE_ANNONCE } from '../app/src/server/partie';
+const DUREE_AUTO = 10000;
 import { nouveauQuiz, nouvelleQuestion, adapterType, plateauParDefaut, type Quiz, type Question, type Rapport } from '@kapout/shared';
 
 function q(texte: string, bonnes: number[] = [0], temps = 20, extra: Partial<Question> = {}): Question {
@@ -207,6 +208,23 @@ describe('machine à états (mode classique)', () => {
     expect(p.phase).toBe('classement');
     vi.advanceTimersByTime(DUREE_AUTO);
     expect(p.phase).toBe('annonce');
+  });
+
+  it('enchaînement automatique : durée réglable, compte à rebours visible, coupé en cours de route', () => {
+    const p = new Partie('1', quiz([q('Q1'), q('Q2')]), deps(), { enchainementAuto: true, dureeAuto: 5 });
+    p.rejoindre('Alice');
+    p.demarrer(); vi.advanceTimersByTime(DUREE_ANNONCE + 20000);
+    expect(p.phase).toBe('resultats');
+    expect(p.vueHote().dureePhase).toBe(5000);
+    p.changerOptions({ enchainementAuto: false });
+    expect(p.vueHote().finPhase).toBeNull();
+    vi.advanceTimersByTime(60000);
+    expect(p.phase).toBe('resultats');
+    p.changerOptions({ enchainementAuto: true, dureeAuto: 8 });
+    vi.advanceTimersByTime(7900);
+    expect(p.phase).toBe('resultats');
+    vi.advanceTimersByTime(200);
+    expect(p.phase).toBe('classement');
   });
 
   it('les questions incomplètes sont ignorées', () => {

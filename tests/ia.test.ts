@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { instancesPour, usageInstance, limiteGoogle, limiteModele, modeleSature, type InstanceIA } from '@kapout/shared';
-import { repartitionDemande } from '../app/src/server/ia';
+import { repartitionDemande, reparerCurseur } from '../app/src/server/ia';
 import { instances } from '../app/src/parametres';
 
 const J = '2026-11-28';
@@ -66,5 +66,28 @@ describe('répartition par niveau', () => {
     const r = repartitionDemande({ theme: 'x', types: [], repartition: { facile: 20, moyen: 10, difficile: 10 } });
     expect(r.facile + r.moyen + r.difficile).toBe(30);
     expect(repartitionDemande({ theme: 'x', types: [], nombre: 4, difficulte: 'difficile' })).toEqual({ facile: 0, moyen: 0, difficile: 4 });
+  });
+});
+
+describe('questions curseur de l’IA', () => {
+  const h = () => 0.5;
+  it('curseur complet : gardé tel quel', () => {
+    const c = { min: 100, max: 600, pas: 1, unite: 'm', bonne: 330, tolerance: 15 };
+    expect(reparerCurseur({ type: 'curseur', texte: 'Hauteur ?', curseur: c }, h).curseur).toEqual(c);
+  });
+  it('curseur oublié : la réponse est retrouvée ailleurs et les bornes recalculées', () => {
+    const r = reparerCurseur({ type: 'curseur', texte: 'Combien de pattes a une araignée ?', acceptees: ['8'] }, h);
+    expect(r.curseur.bonne).toBe(8);
+    expect(r.curseur.min).toBe(0);
+    expect(r.curseur.max).toBeGreaterThan(8);
+    expect(reparerCurseur({ type: 'curseur', texte: 'Altitude ?', reponses: [{ texte: '8 849 m', correcte: true }] }, h).curseur.bonne).toBe(8849);
+  });
+  it('année : bornes autour de la réponse ; réponse au milieu exact : bornes recalculées ; sans réponse : écartée', () => {
+    const a = reparerCurseur({ type: 'curseur', texte: 'En quelle année a eu lieu la prise de la Bastille ?', curseur: { bonne: 1789 } }, h).curseur;
+    expect(a.min).toBeLessThan(1789); expect(a.max).toBeGreaterThan(1789); expect(a.max - a.min).toBeLessThanOrEqual(200);
+    const m = reparerCurseur({ type: 'curseur', texte: 'x', curseur: { min: 0, max: 100, bonne: 50, pas: 1 } }, h).curseur;
+    expect(m.max).not.toBe(100);
+    expect(reparerCurseur({ type: 'curseur', texte: 'x' })).toBeNull();
+    expect(reparerCurseur({ type: 'quiz', texte: 'x' })).toEqual({ type: 'quiz', texte: 'x' });
   });
 });
