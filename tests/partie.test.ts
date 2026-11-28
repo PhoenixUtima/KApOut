@@ -231,6 +231,7 @@ describe('mode jeu de plateau', () => {
     const pl = plateauParDefaut(12);
     pl.equipes.actif = equipes;
     pl.quiRepond = quiRepond;
+    pl.auto = false; // ces tests pilotent le plateau à la main
     const qs = [q('Q1'), q('Q2'), q('Q3')];
     pl.cases[3].questionId = qs[2].id;
     return { ...quiz(qs, 'plateau'), plateau: pl };
@@ -363,5 +364,59 @@ describe('bande originale', () => {
     expect(p.vueHote().options.playlist).toBe('jazz');
     p.changerOptions({ playlist: 'disco' as any });
     expect(p.options.playlist).toBe('jazz');
+  });
+});
+
+describe('plateau : règles de base automatiques', () => {
+  function quizAuto(type: 'question' | 'malus') {
+    const pl = plateauParDefaut(12);
+    pl.auto = true;
+    for (let i = 1; i <= 6; i++) pl.cases[i] = type === 'malus' ? { type: 'malus', effet: -1 } : { type: 'question', difficulte: 'moyen' };
+    return { ...quiz([q('Q1'), q('Q2')], 'plateau'), plateau: pl };
+  }
+
+  it('dé → question → récompense → joueur suivant', () => {
+    const p = new Partie('1', quizAuto('question'), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer();
+    p.suivant(); // Espace = lancer le dé
+    const de = p.vueHote().plateau!.de.valeur!;
+    expect(de).toBeGreaterThanOrEqual(1);
+    expect(p.plateauDe()).toBeNull(); // un seul jet par tour
+    vi.advanceTimersByTime(1600);
+    expect(p.pions().find((x) => x.id === a.joueur.id)?.position).toBe(de);
+    vi.advanceTimersByTime(1300);
+    expect(p.phase).toBe('annonce'); // case question : la question part toute seule
+    vi.advanceTimersByTime(DUREE_ANNONCE);
+    p.repondre(a.joueur.id, p.numero, [0]);
+    expect(p.phase).toBe('resultats');
+    p.suivant();
+    expect(p.phase).toBe('plateau');
+    vi.advanceTimersByTime(1300);
+    const gain = p.quiz.plateau!.recompenses.moyen.cases;
+    expect(p.pions().find((x) => x.id === a.joueur.id)?.position).toBe(Math.min(11, de + gain));
+    expect(p.vueHote().plateau?.evenement?.type).toBe('recompense');
+    vi.advanceTimersByTime(2400);
+    expect(p.vueHote().plateau?.actif).toBe(b.joueur.id);
+    expect(p.vueHote().plateau?.de.valeur).toBeNull();
+  });
+
+  it('dé → malus → joueur suivant ; l’animateur peut reprendre la main', () => {
+    const p = new Partie('1', quizAuto('malus'), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer();
+    const de = p.plateauDe()!;
+    vi.advanceTimersByTime(1600 + 1300);
+    expect(p.vueHote().plateau?.evenement?.type).toBe('malus');
+    expect(p.pions().find((x) => x.id === a.joueur.id)?.position).toBe(de - 1);
+    vi.advanceTimersByTime(2400);
+    expect(p.vueHote().plateau?.actif).toBe(b.joueur.id);
+    p.plateauDe();
+    p.plateauDeplacer(b.joueur.id, 9); // déplacement manuel : la suite automatique est annulée
+    vi.advanceTimersByTime(10000);
+    expect(p.vueHote().plateau?.actif).toBe(b.joueur.id);
+    expect(p.pions().find((x) => x.id === b.joueur.id)?.position).toBe(9);
   });
 });

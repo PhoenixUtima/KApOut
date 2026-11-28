@@ -1,6 +1,6 @@
 // KApOut — effets sonores générés en Web Audio + musiques originales (client/public/musique, composées par
 // scripts/musique/compose.py et rendues avec FL Studio) : rien qui soit soumis aux droits d'un tiers.
-import type { Playlist } from '@kapout/shared';
+import { morceaux, type Playlist, type Ambiance } from '@kapout/shared';
 let ctx: AudioContext | null = null;
 let maitre: GainNode | null = null;
 let volume = 0.8;
@@ -72,20 +72,7 @@ function grosseCaisse(c: AudioContext, dest: AudioNode, t: number, gain = 0.9) {
    la musique ne tourne plus en boucle sur quelques mesures. Les morceaux de question démarrent
    à un endroit au hasard, pour ne pas toujours entendre le même début. */
 
-type Ambiance = 'lobby' | 'plateau' | 'question' | 'podium';
 export type NomMusique = Ambiance | '';
-/** plusieurs playlists (bande originale au choix de l'animateur) ; « mélange » pioche dans tout */
-const PLAYLISTS: Record<Playlist, Record<Ambiance, string[]>> = {
-  funk: { lobby: ['lobby-funk', 'plateau-funk'], plateau: ['plateau-funk', 'lobby-funk'], question: ['question-cordes'], podium: ['podium'] },
-  jazz: { lobby: ['lobby-jazz', 'plateau-jazz'], plateau: ['plateau-jazz', 'lobby-jazz'], question: ['question-jazz'], podium: ['podium-jazz'] },
-  electro: { lobby: ['lobby-house', 'lobby-chill'], plateau: ['plateau-ambiance', 'lobby-chill'], question: ['question-pulse'], podium: ['podium-electro'] },
-  melange: {
-    lobby: ['lobby-funk', 'lobby-chill', 'lobby-house', 'lobby-jazz'],
-    plateau: ['plateau-jazz', 'plateau-ambiance', 'plateau-funk', 'lobby-chill'],
-    question: ['question-pulse', 'question-cordes', 'question-jazz'],
-    podium: ['podium', 'podium-jazz', 'podium-electro']
-  }
-};
 let playlist: Playlist = 'melange';
 
 const FONDU = 1.2;
@@ -96,18 +83,18 @@ let nomMusique: NomMusique = '';
 const derniers: Record<string, string> = {};
 
 function choisir(nom: Ambiance): string {
-  const l = PLAYLISTS[playlist][nom];
+  const l = morceaux(playlist, nom);
   const possibles = l.length > 1 ? l.filter((x) => x !== derniers[nom]) : l;
   const m = possibles[Math.floor(Math.random() * possibles.length)];
   derniers[nom] = m;
   return m;
 }
 
-function jouer(nom: Ambiance): Piste | null {
+function jouer(nom: Ambiance, impose?: string): Piste | null {
   const a = audio();
   if (!a) return null;
   const { c, m } = a;
-  const el = new Audio(`/musique/${choisir(nom)}.ogg`);
+  const el = new Audio(`/musique/${impose || choisir(nom)}.ogg`);
   el.preload = 'auto';
   const g = c.createGain();
   g.gain.value = 0;
@@ -138,13 +125,16 @@ function jouer(nom: Ambiance): Piste | null {
   return p;
 }
 
-export function musique(nom: NomMusique, liste: Playlist = playlist) {
-  if (nom === nomMusique && liste === playlist) return;
+let imposeActuel: string | undefined;
+/** impose : id d'un morceau précis (musique choisie pour la question) */
+export function musique(nom: NomMusique, liste: Playlist = playlist, impose?: string) {
+  if (nom === nomMusique && liste === playlist && impose === imposeActuel) return;
   playlist = liste;
+  imposeActuel = impose;
   piste?.fin();
   piste = null;
   nomMusique = nom;
-  if (nom) piste = jouer(nom);
+  if (nom) piste = jouer(nom, impose);
 }
 
 /* ---------------- effets ---------------- */

@@ -1,5 +1,5 @@
 // Mode jeu de plateau : le plateau, les pions, l'objectif, et (dans l'appli) les commandes du modérateur.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { caseApresDeplacement } from '@kapout/shared';
 import { T } from '../i18n';
@@ -16,19 +16,34 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
   const [faceAff, setFaceAff] = useState<number | null>(pl.de.valeur);
   const [gagnantVu, setGagnantVu] = useState<string | null>(null);
 
+  // animation du dé à chaque nouveau lancer (quel que soit le déclencheur : bouton, Espace, règles automatiques)
+  const dernierLancer = useRef(pl.de.lancement);
   useEffect(() => {
-    const f = ({ valeur, faces }: { valeur: number; faces: number }) => {
-      setRoule(true);
-      if (son) sons.roulement(0.9);
-      let n = 0;
-      const t = setInterval(() => {
-        setFaceAff(1 + Math.floor(Math.random() * faces));
-        if (++n > 10) { clearInterval(t); setFaceAff(valeur); setRoule(false); if (son) sons.revelation(); }
-      }, 85);
-    };
-    socket.on('hote:de', f);
-    return () => { socket.off('hote:de', f); };
-  }, [socket, son]);
+    if (!pl.de.lancement || pl.de.lancement === dernierLancer.current || pl.de.valeur == null) return;
+    dernierLancer.current = pl.de.lancement;
+    const valeur = pl.de.valeur, faces = pl.de.faces;
+    setRoule(true);
+    if (son) sons.roulement(0.9);
+    let n = 0;
+    const t = setInterval(() => {
+      setFaceAff(1 + Math.floor(Math.random() * faces));
+      if (++n > 10) { clearInterval(t); setFaceAff(valeur); setRoule(false); if (son) sons.revelation(); }
+    }, 85);
+    return () => clearInterval(t);
+  }, [pl.de.lancement]); // eslint-disable-line
+  // bandeau de l'effet appliqué automatiquement (bonus, malus, récompense)
+  const [bandeau, setBandeau] = useState<NonNullable<typeof pl.evenement> | null>(null);
+  const dernierEvt = useRef(pl.evenement?.id || 0);
+  useEffect(() => {
+    const e = pl.evenement;
+    if (!e || e.id === dernierEvt.current) return;
+    dernierEvt.current = e.id;
+    if (e.type === 'de') return;
+    setBandeau(e);
+    if (son) (e.type === 'malus' ? sons.incorrect() : sons.correct());
+    const t = setTimeout(() => setBandeau(null), 2300);
+    return () => clearTimeout(t);
+  }, [pl.evenement?.id]); // eslint-disable-line
   useEffect(() => { if (!roule) setFaceAff(pl.de.valeur); }, [pl.de.valeur]); // eslint-disable-line
   useEffect(() => { if (pl.gagnant && son) sons.fanfare(); }, [pl.gagnant?.id]); // eslint-disable-line
 
@@ -85,8 +100,8 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
             </motion.div>
             {controles && (
               <div className="flex flex-1 flex-col gap-2">
-                <button className="btn btn-blanc !py-2 text-sm" onClick={() => socket.emit('hote:plateauDe')} disabled={roule}>{T.plateau.lancerDe}</button>
-                {pl.de.valeur && actif && !roule && (
+                <button className={'btn !py-2 text-sm ' + (pl.auto ? 'btn-vert !py-3 text-base' : 'btn-blanc')} onClick={() => socket.emit('hote:plateauDe')} disabled={roule || (pl.auto && pl.de.valeur != null)}>{T.plateau.lancerDe}{pl.auto ? ' · ' + T.plateau.espace : ''}</button>
+                {!pl.auto && pl.de.valeur && actif && !roule && (
                   <button className="btn btn-vert !py-2 text-sm" onClick={() => avancer(pl.de.valeur!)}>{T.plateau.avancer(pl.de.valeur)}</button>
                 )}
               </div>
@@ -96,7 +111,7 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
 
         {controles && actif && (
           <div className="panneau-sombre flex flex-col gap-2 p-3">
-            {res?.correcte && res.cases > 0 && (
+            {!pl.auto && res?.correcte && res.cases > 0 && (
               <motion.button initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="btn btn-vert !py-2.5 text-sm" onClick={() => avancer(res.cases)}>
                 <Losanges d={res.difficulte} taille="0.6em" plein="#fff" vide="rgba(255,255,255,.3)" /> {T.plateau.recompense(res.cases)}
               </motion.button>
@@ -105,7 +120,8 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
               <button className="btn btn-noir flex-1 !py-2" title={T.plateau.reculer} onClick={() => deplacer(actif.position - 1)}>−1</button>
               <button className="btn btn-noir flex-1 !py-2" title={T.plateau.avancer1} onClick={() => deplacer(actif.position + 1)}>+1</button>
             </div>
-            {caseActive && (caseActive.type === 'bonus' || caseActive.type === 'malus') && caseActive.effet ? (
+            {pl.auto && <p className="text-xs font-bold opacity-80">{T.plateau.reglesAuto}</p>}
+            {!pl.auto && caseActive && (caseActive.type === 'bonus' || caseActive.type === 'malus') && caseActive.effet ? (
               <button className="btn btn-blanc !py-2 text-sm" onClick={() => (caseActive.effet! > 0 ? avancer(caseActive.effet!) : deplacer(actif.position + caseActive.effet!))}>
                 {caseActive.type === 'bonus' ? T.plateau.bonus(caseActive.effet) : T.plateau.malus(caseActive.effet)} · {T.plateau.appliquer}
               </button>
@@ -151,6 +167,20 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
             </motion.div>
           </motion.div>
         )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {bandeau && (() => {
+          const p = pl.pions.find((x) => x.id === bandeau.pion);
+          const couleur = bandeau.type === 'malus' ? '#e21b3c' : bandeau.type === 'bonus' ? '#1368ce' : '#26890c';
+          const texte = bandeau.type === 'malus' ? T.plateau.malus(bandeau.cases) : bandeau.type === 'bonus' ? T.plateau.bonus(bandeau.cases) : T.plateau.recompense(bandeau.cases);
+          return (
+            <motion.div key={bandeau.id} initial={{ scaleX: 0, opacity: 0 }} animate={{ scaleX: 1, opacity: 1 }} exit={{ opacity: 0, y: -20 }}
+              className="pointer-events-none absolute left-1/2 top-[38%] z-30 -translate-x-1/2 panneau-couleur px-[4vmin] py-[2vmin] text-center" style={{ ['--c' as any]: couleur }}>
+              {p && <div className="text-[2vmin] font-black uppercase tracking-widest opacity-90">{p.nom}</div>}
+              <div className="text-[5vmin] font-black leading-none texte-ombre">{texte}</div>
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
     </div>
   );

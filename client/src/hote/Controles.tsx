@@ -7,20 +7,13 @@ import { BoutonPleinEcran } from '../composants/PleinEcran';
 import { Confirmation } from '../composants/Modale';
 import type { PropsEcran } from './Ecran';
 import { Icone } from '../composants/Icone';
-import { PLAYLISTS, type Playlist } from '@kapout/shared';
+import { PLAYLISTS } from '@kapout/shared';
 
 export function Controles({ vue, socket, projectionOuverte, onAccueil }: PropsEcran) {
   const [muet, setMuet] = useState(sonCoupe());
   const [confirmer, setConfirmer] = useState(false);
   const p = vue.phase;
 
-  // la dernière bande originale choisie est reprise à la partie suivante
-  useEffect(() => {
-    if (p !== 'lobby') return;
-    let l: string | null = null;
-    try { l = localStorage.getItem('kapout.playlist'); } catch {}
-    if (l && (PLAYLISTS as string[]).includes(l) && l !== vue.options.playlist) socket.emit('hote:options', { playlist: l as Playlist });
-  }, [vue.pin]); // eslint-disable-line
 
   // raccourcis clavier : Espace / Entrée = suivant, P = pause
   useEffect(() => {
@@ -74,7 +67,7 @@ export function Controles({ vue, socket, projectionOuverte, onAccueil }: PropsEc
               <div className="flex items-stretch bg-black/40 p-1" role="group" aria-label={T.ecran.playlist}>
                 {PLAYLISTS.map((l) => (
                   <button key={l} className={'px-2.5 py-1 text-xs font-black uppercase tracking-wide ' + ((vue.options.playlist || 'melange') === l ? 'bg-white text-k-violet' : 'text-white/80 hover:bg-white/10')}
-                    title={T.ecran.playlistAide} onClick={() => { socket.emit('hote:options', { playlist: l }); try { localStorage.setItem('kapout.playlist', l); } catch {} }}>
+                    title={T.ecran.playlistAide} onClick={() => { socket.emit('hote:options', { playlist: l }); }}>
                     {T.ecran.playlists[l]}
                   </button>
                 ))}

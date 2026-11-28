@@ -178,7 +178,7 @@ try {
   console.log('\nPartie jeu de plateau (équipes)');
   qz.mode = 'plateau';
   qz.plateau = { colonnes: 6, cases: Array.from({ length: 12 }, (_, i) => ({ type: i === 0 ? 'depart' : i === 11 ? 'arrivee' : i === 3 ? 'bonus' : 'question', questionId: i === 2 ? 'q1' : null, effet: i === 3 ? 2 : undefined })),
-    equipes: { actif: true, liste: [{ id: 'e1', nom: 'Rouges', couleur: '#e21b3c' }, { id: 'e2', nom: 'Bleus', couleur: '#1368ce' }] }, de: { actif: true, faces: 6 }, quiRepond: 'actif' };
+    equipes: { actif: true, liste: [{ id: 'e1', nom: 'Rouges', couleur: '#e21b3c' }, { id: 'e2', nom: 'Bleus', couleur: '#1368ce' }] }, de: { actif: true, faces: 6 }, quiRepond: 'actif', auto: false };
   await api('/quiz/' + qz.id, { methode: 'PUT', corps: qz });
   const r2 = await hote.emitWithAck('hote:creer', { quizId: qz.id });
   ok(r2.ok, 'partie plateau créée');

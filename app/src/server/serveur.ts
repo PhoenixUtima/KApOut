@@ -8,12 +8,11 @@ import { randomInt } from 'crypto';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { Server, type Socket } from 'socket.io';
 import {
-  type ClientVersServeur, type ServeurVersClient, type DonneesSocket, type Equipe, MOTS_INTERDITS_DEFAUT
-} from '@kapout/shared';
+  type ClientVersServeur, type ServeurVersClient, type DonneesSocket, type Equipe, MOTS_INTERDITS_DEFAUT, normaliserQuiz } from '@kapout/shared';
 import { Partie, type Notification } from './partie';
 import { Stockage } from './stockage';
 import { cartesReseau, adresseLocale } from './reseau';
-import { genererQuestions } from './ia';
+import { genererQuestions, choisirMusiques } from './ia';
 import type { Parametres } from '../parametres';
 
 export interface Contexte {
@@ -141,6 +140,10 @@ export function creerServeur(ctx: Contexte) {
   api.post('/ia/generer', (req, res) => envoyer(res, async () => {
     const p = ctx.params();
     return { questions: await genererQuestions(p.geminiCle, req.body || {}, p.geminiModele) };
+  }));
+  api.post('/ia/musiques', (req, res) => envoyer(res, async () => {
+    const p = ctx.params();
+    return await choisirMusiques(p.geminiCle, normaliserQuiz(req.body || {}), p.geminiModele);
   }));
 
   app.use('/api', api);

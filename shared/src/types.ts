@@ -1,5 +1,6 @@
 // KApOut — format des données (quiz, questions, plateau)
 // Un quiz = un fichier Donnees/Quiz/<nom>.quiz.json (format "kapout/quiz/1").
+import type { Playlist } from './musiques';
 
 export const FORMAT_QUIZ = 'kapout/quiz/1';
 
@@ -49,6 +50,8 @@ export interface Question {
   elements?: string[];        // puzzle : dans le BON ordre (3 ou 4)
   /** plateau : une case « difficile » sans question attachée pioche d'abord parmi les questions difficiles */
   difficulte?: Difficulte;
+  /** musique de la question (id du catalogue MUSIQUES) ; absente = la playlist de la partie */
+  musique?: string;
 }
 
 /* ---------------- mode jeu de plateau ---------------- */
@@ -81,6 +84,8 @@ export interface ReglagePlateau {
   objectif: ObjectifPlateau;
   /** récompense d'une bonne réponse selon la difficulté de la case */
   recompenses: Record<Difficulte, { points: number; cases: number }>;
+  /** règles de base automatiques : jet de dé → le pion avance → question / bonus / malus selon la case → joueur suivant */
+  auto: boolean;
 }
 
 /** arrivee : le premier sur la dernière case gagne · points : le premier à N points · tours : meilleur score après N tours */
@@ -103,6 +108,8 @@ export interface Quiz {
   mode: ModeJeu;
   questions: Question[];
   plateau?: ReglagePlateau;
+  /** bande originale proposée au lancement de la partie */
+  bandeOriginale?: Playlist;
   cree: number;
   modifie: number;
 }

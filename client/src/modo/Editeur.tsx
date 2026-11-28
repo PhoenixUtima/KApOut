@@ -6,7 +6,8 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS } from '@dnd-kit/utilities';
 import {
   type Quiz, type Question, type TypeQuestion, TYPES_QUESTION, TEMPS_POSSIBLES,
-  nouvelleQuestion, adapterType, problemesQuestion, nouvelId, plateauParDefaut, normaliserQuiz
+  nouvelleQuestion, adapterType, problemesQuestion, nouvelId, plateauParDefaut, normaliserQuiz,
+  MUSIQUES, PLAYLISTS, ficheMusique, type Playlist
 } from '@kapout/shared';
 import { api, urlMedia } from '../lib/api';
 import { T, erreur as texteErreur } from '../i18n';
@@ -31,6 +32,19 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
   const [reglages, setReglages] = useState(false);
   const [ia, setIa] = useState(false);
   const [ajout, setAjout] = useState(false);
+  const [iaMusique, setIaMusique] = useState(false);
+  /** l'IA lit les fiches des musiques et choisit la bande originale + la musique de chaque question */
+  const choisirMusiquesIA = async () => {
+    if (!quiz) return;
+    setIaMusique(true);
+    try {
+      const r = await api<{ bandeOriginale: Playlist; questions: { id: string; musique: string }[]; raison: string }>('/ia/musiques', { methode: 'POST', corps: quiz });
+      const m = new Map(r.questions.map((x) => [x.id, x.musique]));
+      modifier((z) => ({ ...z, bandeOriginale: r.bandeOriginale, questions: z.questions.map((x) => (m.has(x.id) ? { ...x, musique: m.get(x.id) } : x)) }));
+      notifier(T.musiques.choisies(T.ecran.playlists[r.bandeOriginale], r.questions.length) + (r.raison ? ' ' + r.raison : ''), 'ok');
+    } catch (e: any) { notifier(texteErreur(e.message), 'erreur'); }
+    finally { setIaMusique(false); }
+  };
   const minuteur = useRef<ReturnType<typeof setTimeout>>(undefined);
   const dernier = useRef<Quiz | null>(null);
 
@@ -168,6 +182,20 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
                 <ChoixDifficulte valeur={q.difficulte || 'moyen'} onChange={(d) => majQuestion({ ...q, difficulte: d })} />
               </Reglage>
             )}
+            {q.type !== 'diapo' && (
+              <Reglage titre={T.musiques.musiqueQuestion}>
+                <select className="champ" value={q.musique || ''} onChange={(e) => majQuestion({ ...q, musique: e.target.value || undefined })}>
+                  <option value="">{T.musiques.selonPartie}</option>
+                  {PLAYLISTS.filter((l) => l !== 'melange').map((l) => (
+                    <optgroup key={l} label={T.ecran.playlists[l]}>
+                      {MUSIQUES.filter((m) => m.playlist === l && m.ambiances.includes('question')).map((m) => <option key={m.id} value={m.id}>{m.titre} · {m.style}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+                {ficheMusique(q.musique) && <p className="mt-1 text-xs font-bold text-gray-400">{T.musiques.fiche(ficheMusique(q.musique)!)}</p>}
+                <button className="btn btn-gris mt-2 w-full !py-1.5 text-xs" disabled={iaMusique} onClick={() => choisirMusiquesIA()}><Icone nom="etincelle" /> {iaMusique ? T.musiques.enCours : T.musiques.iaToutes}</button>
+              </Reglage>
+            )}
             {q.type === 'quiz' && (
               <Reglage titre={T.editeur.choix}>
                 <select className="champ" value={q.multiple ? '1' : '0'} onChange={(e) => majQuestion({ ...q, multiple: e.target.value === '1' })}>
@@ -204,7 +232,7 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
         </div>
       </Modale>
 
-      <ModaleReglages ouverte={reglages} onFermer={() => setReglages(false)} quiz={quiz} modifier={modifier} notifier={notifier} />
+      <ModaleReglages ouverte={reglages} onFermer={() => setReglages(false)} quiz={quiz} modifier={modifier} notifier={notifier} iaMusique={iaMusique} onIaMusique={choisirMusiquesIA} />
       <ModaleIA ouverte={ia} onFermer={() => setIa(false)} onParametres={() => sortir(onParametres)}
         onAjouter={(nouvelles) => {
           // remplace la question vide du nouveau quiz plutôt que de la garder
@@ -256,7 +284,7 @@ function Vignette({ q, i, actif, onClick, onDupliquer, onSupprimer }: { q: Quest
   );
 }
 
-function ModaleReglages({ ouverte, onFermer, quiz, modifier, notifier }: { ouverte: boolean; onFermer: () => void; quiz: Quiz; modifier: (f: (q: Quiz) => Quiz) => void; notifier: (t: string, type?: 'ok' | 'erreur') => void }) {
+function ModaleReglages({ ouverte, onFermer, quiz, modifier, notifier, iaMusique, onIaMusique }: { ouverte: boolean; onFermer: () => void; quiz: Quiz; modifier: (f: (q: Quiz) => Quiz) => void; notifier: (t: string, type?: 'ok' | 'erreur') => void; iaMusique: boolean; onIaMusique: () => void }) {
   const [media, setMedia] = useState(false);
   return (
     <Modale ouverte={ouverte} onFermer={onFermer} largeur={620} titre={T.editeur.reglages}>
@@ -288,6 +316,19 @@ function ModaleReglages({ ouverte, onFermer, quiz, modifier, notifier }: { ouver
               </button>
             ))}
           </div>
+        </div>
+        <div>
+          <label className="mb-1 block text-sm font-black text-gray-600">{T.ecran.playlist}</label>
+          <div className="flex flex-wrap items-center gap-2">
+            {PLAYLISTS.map((l) => (
+              <button key={l} onClick={() => modifier((z) => ({ ...z, bandeOriginale: l }))}
+                className={'border-2 px-3 py-1.5 text-sm font-black ' + ((quiz.bandeOriginale || 'melange') === l ? 'border-k-violet bg-k-violet text-white' : 'border-gray-200 hover:border-gray-300')}>
+                {T.ecran.playlists[l]}
+              </button>
+            ))}
+            <button className="btn btn-gris !py-1.5 text-sm" disabled={iaMusique} onClick={onIaMusique}><Icone nom="etincelle" /> {iaMusique ? T.musiques.enCours : T.musiques.iaToutes}</button>
+          </div>
+          <p className="mt-1 text-xs font-bold text-gray-500">{T.musiques.aide(quiz.questions.filter((x) => x.musique).length)}</p>
         </div>
         <div className="flex justify-end"><button className="btn btn-violet" onClick={onFermer}>{T.commun.ok}</button></div>
       </div>

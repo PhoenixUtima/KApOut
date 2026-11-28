@@ -1,5 +1,6 @@
 // KApOut — règles du jeu : calcul des points, vérification des réponses, outils communs.
 // Code pur (sans dépendance) : utilisé par le serveur, l'interface et les tests.
+import { ficheMusique, PLAYLISTS } from './musiques';
 import type { Question, Points, Quiz, TypeQuestion, ReglagePlateau, CasePlateau, Equipe, Media, Difficulte, ObjectifPlateau } from './types';
 import { FORMAT_QUIZ, TEMPS_POSSIBLES } from './types';
 
@@ -178,7 +179,7 @@ export function plateauParDefaut(nbCases = 24): ReglagePlateau {
     cases.push({ type, questionId: null, effet: type === 'bonus' ? 2 : type === 'malus' ? -2 : undefined, difficulte: type === 'question' ? (i % 5 === 3 ? 'difficile' : i % 3 === 1 ? 'facile' : 'moyen') : undefined });
   }
   const equipes: Equipe[] = ['Rouge', 'Bleue', 'Jaune', 'Verte'].map((n, i) => ({ id: 'e' + (i + 1), nom: 'Équipe ' + n, couleur: COULEURS_EQUIPES[i] }));
-  return { colonnes: 8, cases, equipes: { actif: false, liste: equipes }, de: { actif: true, faces: 6 }, quiRepond: 'actif', objectif: { ...OBJECTIF_DEFAUT }, recompenses: structuredClone(RECOMPENSES_DEFAUT) };
+  return { colonnes: 8, cases, equipes: { actif: false, liste: equipes }, de: { actif: true, faces: 6 }, quiRepond: 'actif', objectif: { ...OBJECTIF_DEFAUT }, recompenses: structuredClone(RECOMPENSES_DEFAUT), auto: true };
 }
 
 /** Change la taille du plateau en gardant ce qui existe (la dernière case reste l'arrivée). */
@@ -267,6 +268,7 @@ export function normaliserQuiz(x: any): Quiz {
   q.description = str(x.description, 1000);
   q.couverture = typeof x.couverture === 'string' ? x.couverture.slice(0, 2000) : null;
   q.mode = x.mode === 'plateau' ? 'plateau' : 'classique';
+  if (PLAYLISTS.includes(x.bandeOriginale)) q.bandeOriginale = x.bandeOriginale;
   q.cree = num(x.cree, q.cree); q.modifie = num(x.modifie, q.modifie);
   const qs = Array.isArray(x.questions) ? x.questions : [];
   q.questions = qs.slice(0, 300).map((y: any) => {
@@ -291,6 +293,7 @@ export function normaliserQuiz(x: any): Quiz {
     if (Array.isArray(y?.elements)) n.elements = y.elements.slice(0, 4).map((e: any) => str(e, 80));
     if (typeof y?.description === 'string') n.description = str(y.description, 1000);
     if (estDifficulte(y?.difficulte)) n.difficulte = y.difficulte;
+    if (ficheMusique(y?.musique)?.ambiances.includes('question')) n.musique = y.musique;
     n = adapterType(n, type);
     if (type === 'vraifaux' && Array.isArray(y?.reponses)) {
       const vrai = !!y.reponses[0]?.correcte;
@@ -319,6 +322,7 @@ export function normaliserQuiz(x: any): Quiz {
       },
       de: { actif: p.de?.actif !== false, faces: Math.max(2, Math.min(20, Math.round(num(p.de?.faces, 6)))) },
       quiRepond: p.quiRepond === 'tous' ? 'tous' : 'actif',
+      auto: p.auto !== false,
       objectif: {
         type: ['arrivee', 'points', 'tours'].includes(p.objectif?.type) ? p.objectif.type : 'arrivee',
         points: Math.max(100, Math.min(1000000, Math.round(num(p.objectif?.points, OBJECTIF_DEFAUT.points)))),

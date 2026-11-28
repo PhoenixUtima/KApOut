@@ -30,7 +30,7 @@ export const fr = {
     urlInvalide: 'Adresse invalide.',
     cleManquante: 'Ajoute d’abord ta clé Gemini dans Paramètres › Intelligence artificielle.',
     cleInvalide: 'La clé Gemini est refusée par Google. Vérifie-la dans Paramètres.',
-    quota: 'Limite gratuite de Gemini atteinte pour le moment. Réessaie dans une minute.',
+    quota: 'Gemini est surchargé ou la limite gratuite est atteinte. Réessaie dans une minute.',
     modeleIntrouvable: 'Modèle Gemini introuvable. Vérifie le nom du modèle dans Paramètres.',
     reponseIllisible: 'L’IA a répondu quelque chose d’illisible. Réessaie.',
     erreurIA: 'L’IA n’a pas pu répondre. Réessaie.',
@@ -97,7 +97,7 @@ export const fr = {
     rapportEnregistre: 'Rapport enregistré', voirRapport: 'Voir le rapport', accueil: 'Retour aux quiz',
     pinLabel: 'PIN du jeu', options: 'Options', enchainementAuto: 'Enchaînement automatique', questionsAleatoires: 'Questions dans le désordre',
     musique: 'Musique', playlist: 'Bande originale', playlistAide: 'Ambiance musicale de la partie',
-    playlists: { melange: 'Mélange', funk: 'Funk', jazz: 'Jazz', electro: 'Électro' } as Record<string, string>,
+    playlists: { melange: 'Mélange', funk: 'Funk', jazz: 'Jazz', electro: 'Électro', rock: 'Rock' } as Record<string, string>,
     adresse: 'Adresse', fin: 'Partie terminée', nouvellePartie: 'Rejouer ce quiz',
     diapo: 'Diapositive', pointsDoubles: 'Double points !', sansPoints: 'Sans points',
     equipes: 'Équipes', melangerEquipes: 'Répartir au hasard', personne: 'Personne pour l’instant',
@@ -117,7 +117,8 @@ export const fr = {
     objectif: 'Objectif', objectifs: { arrivee: 'Premier à l’arrivée', points: (n: number) => `Premier à ${n.toLocaleString('fr-FR')} pts`, tours: (n: number) => `Meilleur score après ${n} tours` },
     exacte: 'arrivée exacte', tourN: (n: number, max?: number) => max ? `Tour ${Math.min(n, max)} / ${max}` : `Tour ${n}`,
     gagne: 'remporte la partie !', voirPodium: 'Voir le podium', continuer: 'Continuer à jouer',
-    recompense: (n: number) => `Récompense : avancer de ${n}`, points: (x: number) => `points ×${x.toLocaleString('fr-FR')}`,
+    recompense: (n: number) => `Récompense : avancer de ${n}`, espace: 'Espace',
+    reglesAuto: 'Règles automatiques : dé → la case décide (question, bonus, malus) → joueur suivant. Les boutons ci-dessous permettent de corriger à la main.', points: (x: number) => `points ×${x.toLocaleString('fr-FR')}`,
     difficulte: 'Difficulté', gagnant: (n: string) => `${n} a gagné !`
   },
   difficultes: { facile: 'Facile', moyen: 'Moyenne', difficile: 'Difficile' },
@@ -165,6 +166,7 @@ export const fr = {
     taille: 'Nombre de cases', colonnes: 'Cases par ligne', typeCase: 'Type de case', question: 'Question de la case',
     hasard: 'Au hasard (parmi les questions pas encore posées)', effet: 'Nombre de cases', libelle: 'Texte (facultatif)',
     equipes: 'Jouer en équipes', equipesAide: 'Un pion par équipe. Les joueurs choisissent leur équipe en arrivant.',
+    regles: 'Déroulement', auto: 'Règles de base automatiques', autoAide: 'Lancer le dé → le pion avance → question, bonus ou malus selon la case → joueur suivant. Décoche pour tout piloter à la main.',
     ajouterEquipe: 'Ajouter une équipe', de: 'Dé virtuel', faces: 'Faces du dé', quiRepond: 'Qui répond à la question d’une case ?',
     remplir: 'Attacher les questions dans l’ordre', vider: 'Détacher toutes les questions',
     cliquerCase: 'Clique sur une case pour la régler',
@@ -175,6 +177,13 @@ export const fr = {
     recompensesAide: 'Les points de la question sont multipliés selon la difficulté de la case. « Cases + » propose d’avancer le pion d’autant.',
     toutesCases: 'Mettre toutes les cases question en :', difficulteQuestion: 'Difficulté (jeu de plateau)',
     types: { depart: 'Départ', question: 'Question', bonus: 'Bonus', malus: 'Malus', vide: 'Case libre', arrivee: 'Arrivée' }
+  },
+  musiques: {
+    musiqueQuestion: 'Musique de la question', selonPartie: 'Selon la bande originale de la partie',
+    fiche: (m: { bpm: number; energie: number; tension: number; humeur: string }) => `${m.bpm} bpm · énergie ${m.energie}/5 · tension ${m.tension}/5 · ${m.humeur}`,
+    iaToutes: 'Choisir les musiques avec l’IA', enCours: 'L’IA écoute…',
+    choisies: (bo: string, n: number) => `Bande originale : ${bo} · ${n} musique${n > 1 ? 's' : ''} de question choisie${n > 1 ? 's' : ''}.`,
+    aide: (n: number) => `Accueil, plateau et podium suivent la bande originale. ${n ? `${n} question${n > 1 ? 's ont' : ' a'} une musique choisie.` : 'Les questions piochent dans la bande originale.'} L’IA lit la fiche de chaque morceau (style, tempo, énergie, ambiance).`
   },
   ia: {
     titre: 'Générer des questions avec l’IA', theme: 'Thème', themePlaceholder: 'ex. Les planètes du système solaire',

@@ -127,6 +127,10 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
           <button className="btn btn-gris !py-2 text-sm" onClick={() => maj((p) => ({ ...p, cases: p.cases.map((x) => ({ ...x, questionId: null })) }))}>{T.plateauEditeur.vider}</button>
         </div>
 
+        <Bloc titre={T.plateauEditeur.regles}>
+          <label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={pl.auto} onChange={(e) => maj((p) => ({ ...p, auto: e.target.checked }))} /> {T.plateauEditeur.auto}</label>
+          <p className="mt-1 text-xs font-bold text-gray-400">{T.plateauEditeur.autoAide}</p>
+        </Bloc>
         <Bloc titre={T.plateauEditeur.de}>
           <label className="mb-2 flex items-center gap-2 font-bold"><input type="checkbox" checked={pl.de.actif} onChange={(e) => maj((p) => ({ ...p, de: { ...p.de, actif: e.target.checked } }))} /> {T.plateauEditeur.de}</label>
           {pl.de.actif && (

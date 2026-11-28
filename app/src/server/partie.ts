@@ -8,7 +8,7 @@ import {
   type Statistiques, type Correction, type QuestionPublique, type ReponseJoueur, type Rapport, type EtatPlateau,
   type Equipe, type PionPlateau, type Difficulte,
   pointsReponse, bonusSerie, comptePoints, estCorrecte, nettoyerReponse, questionJouable, problemesQuestion,
-  normaliserTexte, nettoyerPseudo, pseudoInjurieux, COULEURS_PIONS, MOTS_INTERDITS_DEFAUT, PLAYLISTS } from '@kapout/shared';
+  normaliserTexte, nettoyerPseudo, pseudoInjurieux, COULEURS_PIONS, MOTS_INTERDITS_DEFAUT, PLAYLISTS, caseApresDeplacement } from '@kapout/shared';
 
 export const DUREE_ANNONCE = 5000;
 export const DUREE_AUTO = 6000;       // enchaînement automatique des résultats / classement
@@ -38,6 +38,7 @@ export interface DepsPartie {
   filtreActif?: () => boolean;
 }
 
+const DUREE_DE = 1600, DUREE_PAS = 1300, DUREE_EFFET = 2400;  // règles automatiques du plateau (ms)
 export const OPTIONS_DEFAUT: OptionsPartie = { questionsAleatoires: false, enchainementAuto: false, musique: true, playlist: 'melange' };
 
 function melanger<T>(t: T[]): T[] {
@@ -84,6 +85,8 @@ export class Partie {
   private positions = new Map<string, number>();
   private actif: string | null = null;
   private de = { valeur: null as number | null, lancement: 0 };
+  /** règles automatiques : dé déjà lancé pour ce tour, dernier effet affiché */
+  private evenement: EtatPlateau['evenement'] = null;
   private posees = new Set<string>();
   private dernierResultatPlateau: EtatPlateau['dernierResultat'] = null;
   private difficulteEnCours: Difficulte = 'moyen';
@@ -94,7 +97,7 @@ export class Partie {
   constructor(pin: string, quiz: Quiz, private deps: DepsPartie, options?: Partial<OptionsPartie>) {
     this.pin = pin;
     this.quiz = quiz;
-    this.options = { ...OPTIONS_DEFAUT, ...(options || {}) };
+    this.options = { ...OPTIONS_DEFAUT, ...(quiz.bandeOriginale ? { playlist: quiz.bandeOriginale } : {}), ...(options || {}) };
     let qs = quiz.questions.filter((q) => problemesQuestion(q).length === 0).map(questionJouable);
     if (this.options.questionsAleatoires && quiz.mode === 'classique') qs = melanger(qs);
     this.questions = qs;
@@ -394,7 +397,9 @@ export class Partie {
         if (this.options.enchainementAuto) this.minuter(DUREE_AUTO, () => this.suivant());
         return this.changement();
       case 'classement': return this.apresQuestion();
-      case 'plateau': return this.poserQuestionPlateau({});
+      case 'plateau':
+        if (this.quiz.plateau!.auto && this.quiz.plateau!.de.actif) { this.plateauDe(); return; }
+        return this.poserQuestionPlateau({});
       case 'podium': return this.terminerPartie();
       default: return;
     }
@@ -512,6 +517,7 @@ export class Partie {
   plateauActif(pion: string) {
     if (this.phase !== 'plateau' && this.phase !== 'lobby') return;
     if (!this.pions().some((p) => p.id === pion)) return;
+    if (this.phase === 'plateau') this.arreterMinuteur();
     this.actif = pion;
     this.de.valeur = null;
     this.changement();
@@ -519,6 +525,7 @@ export class Partie {
 
   plateauTourSuivant() {
     if (this.phase !== 'plateau') return;
+    this.arreterMinuteur();
     const ps = this.pions();
     if (!ps.length) return;
     const i = ps.findIndex((p) => p.id === this.actif);
@@ -532,16 +539,51 @@ export class Partie {
 
   plateauDe(): number | null {
     if (this.phase !== 'plateau' || !this.quiz.plateau!.de.actif) return null;
+    const auto = this.quiz.plateau!.auto;
+    if (auto && (this.de.valeur != null || !this.actif || this.gagnant || this.minuteur)) return null;  // un seul jet par tour
     this.de.valeur = randomInt(1, this.quiz.plateau!.de.faces + 1);
     this.de.lancement = Date.now();
+    if (auto) {
+      const v = this.de.valeur, pion = this.actif!;
+      this.minuter(DUREE_DE, () => {
+        this.deplacerAuto(pion, v, 'de');
+        if (!this.gagnant) this.minuter(DUREE_PAS, () => this.resoudreCase());
+      });
+    }
     this.changement();
     return this.de.valeur;
+  }
+
+  /** règles automatiques : déplace le pion et affiche l'effet */
+  private deplacerAuto(pion: string, n: number, type: 'bonus' | 'malus' | 'recompense' | 'de') {
+    const pl = this.quiz.plateau!;
+    const avant = this.positions.get(pion) || 0;
+    const apres = n >= 0 ? caseApresDeplacement(avant, n, pl.cases.length, pl.objectif.arriveeExacte) : Math.max(0, avant + n);
+    this.positions.set(pion, apres);
+    this.evenement = { id: (this.evenement?.id || 0) + 1, pion, type, cases: n };
+    this.verifierVictoire();
+    this.changement();
+  }
+
+  /** règles automatiques : la case d'arrivée décide de la suite */
+  private resoudreCase() {
+    if (this.phase !== 'plateau' || !this.actif || this.gagnant) return;
+    const c = this.quiz.plateau!.cases[this.positions.get(this.actif) || 0];
+    if (c?.type === 'question' && this.questions.length) return this.poserQuestionPlateau({});
+    if ((c?.type === 'bonus' || c?.type === 'malus') && c.effet) {
+      const pion = this.actif;
+      this.deplacerAuto(pion, c.type === 'bonus' ? Math.abs(c.effet) : -Math.abs(c.effet), c.type);
+      if (!this.gagnant) this.minuter(DUREE_EFFET, () => this.plateauTourSuivant());
+      return;
+    }
+    this.minuter(DUREE_PAS, () => this.plateauTourSuivant());
   }
 
   plateauDeplacer(pion: string, position: number) {
     if (!this.estPlateau || !['plateau', 'resultats', 'lobby'].includes(this.phase)) return;
     if (!this.pions().some((p) => p.id === pion)) return;
     const n = this.quiz.plateau!.cases.length;
+    if (this.phase === 'plateau') this.arreterMinuteur();  // l'animateur reprend la main
     this.positions.set(pion, Math.max(0, Math.min(n - 1, Math.round(position))));
     this.verifierVictoire();
     this.changement();
@@ -599,6 +641,17 @@ export class Partie {
     this.eligibles = null;
     this.de.valeur = null;
     this.changement();
+    if (this.quiz.plateau!.auto && this.actif && !this.gagnant) {
+      const r = this.dernierResultatPlateau;
+      if (r && r.pion === this.actif && r.correcte && r.cases > 0) {
+        const pion = this.actif;
+        this.minuter(DUREE_PAS, () => {
+          this.deplacerAuto(pion, r.cases, 'recompense');
+          this.dernierResultatPlateau = null;
+          if (!this.gagnant) this.minuter(DUREE_EFFET, () => this.plateauTourSuivant());
+        });
+      } else this.minuter(DUREE_PAS, () => this.plateauTourSuivant());
+    }
   }
 
   private etatPlateau(): EtatPlateau | null {
@@ -612,6 +665,7 @@ export class Partie {
       de: { actif: pl.de.actif, faces: pl.de.faces, valeur: this.de.valeur, lancement: this.de.lancement },
       quiRepond: pl.quiRepond, equipes: this.avecEquipes,
       dernierResultat: this.dernierResultatPlateau,
+      auto: pl.auto, evenement: this.evenement,
       objectif: pl.objectif, recompenses: pl.recompenses, tour: this.tour,
       gagnant: g ? { id: g.id, nom: g.nom, couleur: g.couleur } : null,
       difficulteEnCours: ['annonce', 'video', 'reponses', 'resultats'].includes(this.phase) ? this.difficulteEnCours : null
@@ -626,6 +680,7 @@ export class Partie {
       type: q.type, texte: q.texte, description: q.description, media: q.media || null,
       temps: q.temps, points: q.points, chronoApresVideo: !!q.chronoApresVideo && q.media?.type === 'youtube'
     };
+    if (q.musique) p.musique = q.musique;
     if (q.reponses) p.reponses = q.reponses.map((r) => r.texte);
     if (q.type === 'quiz' && q.multiple) { p.multiple = true; p.nbAttendu = (q.reponses || []).filter((r) => r.correcte).length; }
     if (q.curseur) p.curseur = { min: q.curseur.min, max: q.curseur.max, pas: q.curseur.pas, unite: q.curseur.unite };

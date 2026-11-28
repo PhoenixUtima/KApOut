@@ -2,6 +2,7 @@
 // Principe : le serveur fait autorité. Il envoie à chacun une « vue » complète de ce qu'il doit afficher
 // (événement `etat`), recalculée à chaque changement. Une reconnexion = on renvoie la vue, rien d'autre.
 import type { Media, ModeJeu, Points, TypeQuestion, TypeCase, Equipe, Difficulte, ObjectifPlateau } from './types';
+import type { Playlist } from './musiques';
 import type { ReponseJoueur } from './regles';
 
 export type Phase =
@@ -20,6 +21,8 @@ export interface QuestionPublique {
   index: number; total: number;
   type: TypeQuestion; texte: string; description?: string; media?: Media | null;
   temps: number; points: Points; chronoApresVideo: boolean;
+  /** musique choisie pour cette question (id du catalogue), sinon la playlist de la partie */
+  musique?: string;
   reponses?: string[];           // quiz, vraifaux, sondage
   multiple?: boolean;
   curseur?: { min: number; max: number; pas: number; unite: string };
@@ -69,11 +72,11 @@ export interface EtatPlateau {
   gagnant: { id: string; nom: string; couleur: string } | null;
   /** difficulté de la question en cours (null hors question) */
   difficulteEnCours: Difficulte | null;
+  /** règles automatiques activées */
+  auto: boolean;
+  /** dernier effet appliqué automatiquement (bonus, malus, récompense) — affiché en bandeau */
+  evenement: { id: number; pion: string; type: 'bonus' | 'malus' | 'recompense' | 'de'; cases: number } | null;
 }
-
-/** Bande originale : une ambiance pour toute la partie, ou un mélange de tout */
-export type Playlist = 'melange' | 'funk' | 'jazz' | 'electro';
-export const PLAYLISTS: Playlist[] = ['melange', 'funk', 'jazz', 'electro'];
 
 export interface OptionsPartie {
   questionsAleatoires: boolean;
