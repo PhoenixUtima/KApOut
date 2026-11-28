@@ -40,7 +40,7 @@ export interface DepsPartie {
 }
 
 const DUREE_DE = 1600, DUREE_DE_MANUEL = 500, DUREE_PAS = 1300, DUREE_EFFET = 2400;  // règles automatiques du plateau (ms)
-export const OPTIONS_DEFAUT: OptionsPartie = { questionsAleatoires: false, enchainementAuto: true, dureeAuto: 10, musique: true, playlist: 'melange' };
+export const OPTIONS_DEFAUT: OptionsPartie = { questionsAleatoires: false, reponsesAleatoires: true, enchainementAuto: true, dureeAuto: 10, musique: true, playlist: 'melange' };
 
 function melanger<T>(t: T[]): T[] {
   const a = t.slice();
@@ -231,6 +231,10 @@ export class Partie {
   private poserQuestion(i: number, q?: Question) {
     this.numero++;
     this.question = q || this.questions[i];
+    // l'ordre des réponses (et donc leur couleur) change à chaque fois : la bonne n'est pas toujours la rouge
+    if (this.options.reponsesAleatoires && (this.question.type === 'quiz' || this.question.type === 'sondage') && (this.question.reponses?.length || 0) > 1) {
+      this.question = { ...this.question, reponses: melanger(this.question.reponses!) };
+    }
     this.stats = null; this.correction = null;
     for (const j of this.joueurs.values()) j.resultat = null;
     this.puzzleMelange = undefined;
@@ -478,6 +482,7 @@ export class Partie {
     }
     if (typeof o.musique === 'boolean') this.options.musique = o.musique;
     if (typeof o.playlist === 'string' && (PLAYLISTS as string[]).includes(o.playlist)) this.options.playlist = o.playlist;
+    if (typeof o.reponsesAleatoires === 'boolean' && this.phase === 'lobby') this.options.reponsesAleatoires = o.reponsesAleatoires;
     if (typeof o.questionsAleatoires === 'boolean' && this.phase === 'lobby' && this.quiz.mode === 'classique') {
       this.options.questionsAleatoires = o.questionsAleatoires;
       const qs = this.quiz.questions.filter((q) => problemesQuestion(q).length === 0).map(questionJouable);
@@ -659,11 +664,14 @@ export class Partie {
     if (p.questionId) q = this.questions.find((x) => x.id === p.questionId);
     if (!q && c?.questionId) q = this.questions.find((x) => x.id === c.questionId);
     if (!q) {
-      // au hasard : d'abord les questions pas encore posées du même niveau que la case
+      // au hasard, en respectant la difficulté de la case : d'abord une question pas encore posée de ce niveau,
+      // sinon une de ce niveau déjà posée ; s'il n'y en a aucune de ce niveau, le niveau le plus proche
       const jouables = this.questions.filter((x) => x.type !== 'diapo');
       const libres = jouables.filter((x) => !this.posees.has(x.id));
-      const niveau = (l: Question[]) => (niveauCase ? l.filter((x) => (x.difficulte || 'moyen') === niveauCase) : []);
-      const choix = [niveau(libres), libres, niveau(jouables), jouables, this.questions].find((l) => l.length)!;
+      const niv = (x: Question) => x.difficulte || 'moyen';
+      const ordre: Difficulte[] = niveauCase === 'facile' ? ['facile', 'moyen', 'difficile'] : niveauCase === 'difficile' ? ['difficile', 'moyen', 'facile'] : niveauCase ? ['moyen', 'facile', 'difficile'] : [];
+      const candidats = ordre.flatMap((d) => [libres.filter((x) => niv(x) === d), jouables.filter((x) => niv(x) === d)]);
+      const choix = [...candidats, libres, jouables, this.questions].find((l) => l.length)!;
       q = choix[randomInt(choix.length)];
     }
     this.difficulteEnCours = niveauCase || q.difficulte || 'moyen';

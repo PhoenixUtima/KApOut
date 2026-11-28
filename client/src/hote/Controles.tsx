@@ -86,6 +86,9 @@ export function Controles({ vue, socket, projectionOuverte, onAccueil }: PropsEc
                 <input type="checkbox" checked={vue.options.questionsAleatoires} onChange={(e) => socket.emit('hote:options', { questionsAleatoires: e.target.checked })} /> {T.ecran.questionsAleatoires}
               </label>
             )}
+            <label className="flex items-center gap-2 rounded-lg bg-black/40 px-3 py-2 text-sm font-bold" title={T.ecran.reponsesAleatoiresAide}>
+              <input type="checkbox" checked={vue.options.reponsesAleatoires} onChange={(e) => socket.emit('hote:options', { reponsesAleatoires: e.target.checked })} /> {T.ecran.reponsesAleatoires}
+            </label>
             {vue.equipes && <button className="btn btn-noir !py-2 text-sm" onClick={() => socket.emit('hote:melangerEquipes')}>{T.ecran.melangerEquipes}</button>}
           </>
         )}

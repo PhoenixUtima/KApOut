@@ -242,8 +242,16 @@ export function reparerReponses(q: any): any | null {
 /** réparation complète d'une question brute de l'IA (null = inutilisable) */
 export const reparerQuestion = (q: any) => reparerReponses(reparerCurseur(q));
 
+/** l'IA met presque toujours la bonne réponse en premier (donc en rouge) : on mélange les propositions */
+export function melangerPropositions<Q extends { type?: string; reponses?: { texte: string; correcte: boolean }[] }>(q: Q, hasard = Math.random): Q {
+  if (q.type !== 'quiz' || !q.reponses || q.reponses.length < 2) return q;
+  const r = [...q.reponses];
+  for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(hasard() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; }
+  return { ...q, reponses: r };
+}
+
 const nettoyer = (qs: any[], temps: number, defaut: Difficulte) =>
-  normaliserQuiz({ titre: 'IA', questions: qs.map((q: any) => reparerQuestion(q)).filter(Boolean).map((q: any) => ({ ...q, temps, points: q?.type === 'sondage' ? 'aucun' : 'standard', difficulte: DIFFICULTES.includes(q?.difficulte) ? q.difficulte : defaut })) })
+  normaliserQuiz({ titre: 'IA', questions: qs.map((q: any) => reparerQuestion(q)).filter(Boolean).map((q: any) => melangerPropositions(q)).map((q: any) => ({ ...q, temps, points: q?.type === 'sondage' ? 'aucun' : 'standard', difficulte: DIFFICULTES.includes(q?.difficulte) ? q.difficulte : defaut })) })
     .questions.filter((q) => q.texte.trim());
 
 const resume = (q: Question) => {

@@ -100,6 +100,7 @@ export const fr = {
     rapportEnregistre: 'Rapport enregistré', voirRapport: 'Voir le rapport', accueil: 'Retour aux quiz',
     pinLabel: 'PIN du jeu', options: 'Options', enchainementAuto: 'Enchaînement auto', dureeAuto: 'Durée des résultats et du classement', secondes: (n: number) => `${n} s`,
     enchainementAide: 'Les résultats puis le classement passent tout seuls après ce temps (tu peux toujours cliquer sur Suivant avant).', questionsAleatoires: 'Questions dans le désordre',
+    reponsesAleatoires: 'Réponses mélangées', reponsesAleatoiresAide: 'L’ordre et la couleur des réponses sont tirés au sort à chaque question (la bonne n’est pas toujours la rouge)',
     musique: 'Musique', playlist: 'Bande originale', playlistAide: 'Ambiance musicale de la partie',
     playlists: { melange: 'Mélange', funk: 'Funk', jazz: 'Jazz', electro: 'Électro', rock: 'Rock' } as Record<string, string>,
     adresse: 'Adresse', fin: 'Partie terminée', nouvellePartie: 'Rejouer ce quiz',

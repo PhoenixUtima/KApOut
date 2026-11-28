@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Partie, DUREE_ANNONCE } from '../app/src/server/partie';
+import { Partie, DUREE_ANNONCE, OPTIONS_DEFAUT } from '../app/src/server/partie';
+// la plupart des tests répondent « réponse n°0 = la bonne » : ordre fixe ici, le mélange a ses propres tests
+OPTIONS_DEFAUT.reponsesAleatoires = false;
 const DUREE_AUTO = 10000;
 import { nouveauQuiz, nouvelleQuestion, adapterType, plateauParDefaut, DUREE_UN_PAS, type Quiz, type Question, type Rapport } from '@kapout/shared';
 
@@ -504,5 +506,53 @@ describe('plateau : dé physique, double-clic, choix du pion', () => {
     if (!x.ok) throw new Error();
     pe.choisirPion(x.joueur.id, 'voiture');
     expect(pe.pions().find((e) => e.id === 'e1')?.forme).toBe('voiture');
+  });
+});
+
+describe('réponses mélangées et difficulté des cases', () => {
+  it('l’ordre (donc la couleur) des réponses change, la correction suit', () => {
+    const vues = new Set<number>();
+    for (let essai = 0; essai < 40; essai++) {
+      const p = new Partie('1', quiz([q('Q1', [0])]), deps(), { reponsesAleatoires: true });
+      const a = p.rejoindre('Alice');
+      if (!a.ok) throw new Error();
+      p.demarrer();
+      vi.advanceTimersByTime(DUREE_ANNONCE);
+      const bonne = p.question!.reponses!.findIndex((r) => r.correcte);
+      vues.add(bonne);
+      p.repondre(a.joueur.id, p.numero, [bonne]);
+      expect(p.vueJoueur(a.joueur.id)?.resultat?.correcte).toBe(true);
+      p.detruire();
+    }
+    expect(vues.size).toBeGreaterThan(1); // la bonne n'est pas toujours la première (rouge)
+  });
+
+  it('plateau : la question tirée a la difficulté de la case (niveau le plus proche s’il n’y en a pas)', () => {
+    const pl = plateauParDefaut(12);
+    pl.auto = false;
+    pl.cases[2] = { type: 'question', difficulte: 'difficile' };
+    pl.cases[3] = { type: 'question', difficulte: 'facile' };
+    const qs = [q('F1', [0], 20, { difficulte: 'facile' }), q('M1', [0], 20, { difficulte: 'moyen' }), q('D1', [0], 20, { difficulte: 'difficile' }), q('D2', [0], 20, { difficulte: 'difficile' })];
+    const qz = { ...quiz(qs, 'plateau'), plateau: pl };
+    const p = new Partie('1', qz, deps());
+    const a = p.rejoindre('Alice');
+    if (!a.ok) throw new Error();
+    p.demarrer();
+    const poser = (pos: number) => {
+      p.plateauDeplacer(a.joueur.id, pos);
+      p.poserQuestionPlateau({});
+      const t = p.question!.texte;
+      vi.advanceTimersByTime(DUREE_ANNONCE);
+      p.repondre(a.joueur.id, p.numero, [0]);
+      p.suivant();
+      return t;
+    };
+    // 3 fois sur une case difficile : D1 et D2 d'abord, puis encore une difficile (déjà posée) plutôt qu'une facile
+    const tirees = [poser(2), poser(2), poser(2)];
+    expect(tirees.slice(0, 2).sort()).toEqual(['D1', 'D2']);
+    expect(['D1', 'D2']).toContain(tirees[2]);
+    expect(poser(3)).toBe('F1');
+    // plus de question facile libre : encore F1 (même niveau) plutôt que M1
+    expect(poser(3)).toBe('F1');
   });
 });

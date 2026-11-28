@@ -93,6 +93,8 @@ export const DUREES_AUTO = [5, 8, 10, 15, 20, 30] as const;
 
 export interface OptionsPartie {
   questionsAleatoires: boolean;
+  /** quiz / sondage : ordre (donc couleur) des réponses tiré au sort à chaque question posée */
+  reponsesAleatoires: boolean;
   enchainementAuto: boolean;     // résultats / classement passent tout seuls après « dureeAuto » secondes
   dureeAuto: number;             // secondes (DUREES_AUTO)
   musique: boolean;
