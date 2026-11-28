@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { instancesPour, usageInstance, limiteGoogle, limiteModele, modeleSature, type InstanceIA } from '@kapout/shared';
-import { repartitionDemande, reparerCurseur } from '../app/src/server/ia';
+import { repartitionDemande, reparerCurseur, reparerReponses, reparerQuestion } from '../app/src/server/ia';
 import { instances } from '../app/src/parametres';
 
 const J = '2026-11-28';
@@ -89,5 +89,36 @@ describe('questions curseur de l’IA', () => {
     expect(m.max).not.toBe(100);
     expect(reparerCurseur({ type: 'curseur', texte: 'x' })).toBeNull();
     expect(reparerCurseur({ type: 'quiz', texte: 'x' })).toEqual({ type: 'quiz', texte: 'x' });
+  });
+});
+
+describe('reparerReponses (propositions oubliées par l\'IA)', () => {
+  const q = (x: any) => ({ texte: 'Capitale de la France ?', difficulte: 'facile', ...x });
+  it('quiz complet : inchangé, une seule bonne réponse gardée dans les 4', () => {
+    const r = reparerReponses(q({ type: 'quiz', reponses: [{ texte: 'Lyon', correcte: false }, { texte: 'Nice', correcte: false }, { texte: 'Lille', correcte: false }, { texte: 'Brest', correcte: false }, { texte: 'Paris', correcte: true }] }));
+    expect(r.reponses).toHaveLength(4);
+    expect(r.reponses.filter((x: any) => x.correcte).map((x: any) => x.texte)).toEqual(['Paris']);
+  });
+  it('quiz sans propositions ni réponse : à refaire', () => {
+    expect(reparerReponses(q({ type: 'quiz' }))).toBeNull();
+    expect(reparerReponses(q({ type: 'quiz', reponses: [] }))).toBeNull();
+    expect(reparerReponses(q({ type: 'quiz', reponses: [{ texte: '', correcte: true }, { texte: ' ', correcte: false }] }))).toBeNull();
+    expect(reparerReponses(q({ type: 'quiz', reponses: [{ texte: 'Lyon', correcte: false }, { texte: 'Nice', correcte: false }] }))).toBeNull();
+  });
+  it('quiz avec seulement une réponse à taper : devient une question texte', () => {
+    const r = reparerReponses(q({ type: 'quiz', reponses: [], acceptees: ['Paris'] }));
+    expect(r.type).toBe('texte');
+    expect(r.acceptees).toEqual(['Paris']);
+  });
+  it('vrai/faux, texte, sondage, puzzle', () => {
+    expect(reparerReponses(q({ type: 'vraifaux', reponses: [{ texte: 'Faux', correcte: true }] })).reponses).toEqual([{ texte: 'Vrai', correcte: false }, { texte: 'Faux', correcte: true }]);
+    expect(reparerReponses(q({ type: 'vraifaux', reponses: [] }))).toBeNull();
+    expect(reparerReponses(q({ type: 'texte', reponses: [{ texte: 'Paris', correcte: true }] })).acceptees).toEqual(['Paris']);
+    expect(reparerReponses(q({ type: 'texte', reponses: [] }))).toBeNull();
+    expect(reparerReponses(q({ type: 'sondage', reponses: [{ texte: 'Oui', correcte: true }, { texte: 'Non', correcte: false }] })).reponses.every((x: any) => !x.correcte)).toBe(true);
+    expect(reparerReponses(q({ type: 'puzzle', elements: ['a', ''] }))).toBeNull();
+  });
+  it('curseur : réparé par reparerCurseur puis gardé', () => {
+    expect(reparerQuestion(q({ type: 'curseur', reponses: [], curseur: { min: 0, max: 600, pas: 1, unite: 'm', bonne: 330, tolerance: 10 } })).curseur.bonne).toBe(330);
   });
 });

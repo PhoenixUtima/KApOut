@@ -59,17 +59,18 @@ const PROPRIETES_QUESTION = {
 
 const SCHEMA = {
   type: 'OBJECT',
-  properties: { questions: { type: 'ARRAY', items: { type: 'OBJECT', properties: PROPRIETES_QUESTION, required: ['type', 'texte', 'difficulte'] } } },
+  properties: { questions: { type: 'ARRAY', items: { type: 'OBJECT', properties: PROPRIETES_QUESTION, required: ['type', 'texte', 'difficulte', 'reponses'] } } },
   required: ['questions']
 };
 
 const REGLES_TYPES = [
-  `- "quiz" : exactement 4 réponses courtes (max 60 caractères), une seule correcte (correcte=true), les autres plausibles.`,
+  `- "quiz" : le tableau "reponses" est OBLIGATOIRE et contient exactement 4 propositions courtes (max 60 caractères, jamais vides), une seule correcte (correcte=true), les autres plausibles.`,
   `- "vraifaux" : reponses = [{"texte":"Vrai","correcte":...},{"texte":"Faux","correcte":...}].`,
   `- "texte" : réponse courte d'un ou deux mots ; acceptees = les orthographes acceptables.`,
   `- "curseur" : réponse numérique. L'objet "curseur" est OBLIGATOIRE : bonne = la vraie réponse (nombre exact), min et max = bornes du curseur qui encadrent largement la réponse SANS la mettre au milieu, pas = précision (1 en général), unite (ex. "m", "km", "ans", "%"), tolerance = écart accepté (0 si valeur exacte). Exemple pour la hauteur de la tour Eiffel : {"min":100,"max":600,"pas":1,"unite":"m","bonne":330,"tolerance":15}. Ne mets pas la réponse dans "reponses".`,
   `- "puzzle" : elements = 4 éléments courts dans le BON ordre (chronologique, taille…), et la question dit selon quel ordre.`,
-  `- "sondage" : 2 à 4 réponses, toutes correcte=false.`,
+  `- "sondage" : "reponses" = 2 à 4 propositions (jamais vides), toutes correcte=false.`,
+  `- Pour les types sans propositions (texte, curseur, puzzle), "reponses" = [].`,
   `- Question claire, max 120 caractères. Faits exacts et vérifiables uniquement.`
 ];
 
@@ -183,8 +184,53 @@ export function reparerCurseur(q: any, hasard = Math.random): any | null {
   return { ...q, reponses: undefined, acceptees: undefined, curseur: { min, max, pas, unite: typeof c.unite === 'string' ? c.unite : '', bonne, tolerance: tolerance >= 0 ? tolerance : 0 } };
 }
 
+/**
+ * Propositions de réponse : l'IA oublie parfois le tableau « reponses » ou le renvoie vide (la question
+ * arrivait alors avec 4 cases vides). On récupère ce qui peut l'être ; null = question à refaire.
+ */
+export function reparerReponses(q: any): any | null {
+  if (!q || typeof q !== 'object' || !String(q.texte ?? '').trim()) return null;
+  const liste = (l: unknown): any[] => (Array.isArray(l) ? l : []);
+  const reps = liste(q.reponses)
+    .map((r) => (typeof r === 'string' ? { texte: r.trim(), correcte: false } : { texte: String(r?.texte ?? '').trim(), correcte: r?.correcte === true }))
+    .filter((r, i, t) => r.texte && t.findIndex((x) => x.texte.toLowerCase() === r.texte.toLowerCase()) === i);
+  const acc = liste(q.acceptees).map((a) => String(a ?? '').trim()).filter(Boolean);
+  switch (q.type) {
+    case 'quiz': {
+      const bonne = reps.find((r) => r.correcte);
+      if (bonne && reps.length >= 2) {
+        // une seule bonne réponse, et elle doit rester dans les 4 gardées
+        const autres = reps.filter((r) => r !== bonne).slice(0, 3);
+        return { ...q, reponses: reps.filter((r) => r === bonne || autres.includes(r)).map((r) => ({ texte: r.texte, correcte: r === bonne })) };
+      }
+      // pas de propositions mais une réponse à taper : c'est en fait une question « texte »
+      const libres = acc.length ? acc : reps.length === 1 && bonne ? [bonne.texte] : [];
+      return libres.length ? { ...q, type: 'texte', reponses: undefined, acceptees: libres } : null;
+    }
+    case 'sondage':
+      return reps.length >= 2 ? { ...q, reponses: reps.slice(0, 4).map((r) => ({ texte: r.texte, correcte: false })) } : null;
+    case 'vraifaux': {
+      const bonne = reps.find((r) => r.correcte);
+      if (!bonne) return null;
+      const vrai = /^(vrai|true|oui)/i.test(bonne.texte);
+      return { ...q, reponses: [{ texte: 'Vrai', correcte: vrai }, { texte: 'Faux', correcte: !vrai }] };
+    }
+    case 'texte': {
+      const a = acc.length ? acc : reps.filter((r) => r.correcte).map((r) => r.texte);
+      return a.length ? { ...q, reponses: undefined, acceptees: a } : null;
+    }
+    case 'puzzle':
+      return liste(q.elements).filter((e) => String(e ?? '').trim()).length >= 3 ? q : null;
+    default:
+      return q;
+  }
+}
+
+/** réparation complète d'une question brute de l'IA (null = inutilisable) */
+export const reparerQuestion = (q: any) => reparerReponses(reparerCurseur(q));
+
 const nettoyer = (qs: any[], temps: number, defaut: Difficulte) =>
-  normaliserQuiz({ titre: 'IA', questions: qs.map((q: any) => reparerCurseur(q)).filter(Boolean).map((q: any) => ({ ...q, temps, points: q?.type === 'sondage' ? 'aucun' : 'standard', difficulte: DIFFICULTES.includes(q?.difficulte) ? q.difficulte : defaut })) })
+  normaliserQuiz({ titre: 'IA', questions: qs.map((q: any) => reparerQuestion(q)).filter(Boolean).map((q: any) => ({ ...q, temps, points: q?.type === 'sondage' ? 'aucun' : 'standard', difficulte: DIFFICULTES.includes(q?.difficulte) ? q.difficulte : defaut })) })
     .questions.filter((q) => q.texte.trim());
 
 const resume = (q: Question) => {
@@ -204,7 +250,22 @@ export async function genererQuestions(g: GestionIA, d: DemandeIA, medias?: Outi
 
   // 1) rédaction (indispensable : une erreur ici arrête tout)
   const red = await appelGemini(g, 'redaction', consigne(d, r), SCHEMA, 0.8);
-  let questions = nettoyer(Array.isArray(red.donnees?.questions) ? red.donnees.questions : [], temps, defaut);
+  const brutes: any[] = Array.isArray(red.donnees?.questions) ? red.donnees.questions : [];
+  let questions = nettoyer(brutes, temps, defaut);
+  // questions sans propositions (ou sans bonne réponse) : on demande à l'IA de les compléter, une fois
+  const aRefaire = brutes.filter((q) => q && String(q.texte ?? '').trim() && !reparerQuestion(q));
+  if (aRefaire.length) {
+    try {
+      const texte = [
+        `Ces questions de quiz (JSON) sont incomplètes : il manque les propositions de réponse, la bonne réponse ou les éléments.`,
+        `Complète CHACUNE sans changer la question ni son type, et renvoie-les toutes.`,
+        `Règles des types :`, ...REGLES_TYPES,
+        JSON.stringify(aRefaire.map(({ type, texte, difficulte, reponses, acceptees, curseur, elements }) => ({ type, texte, difficulte, reponses, acceptees, curseur, elements })))
+      ].join('\n');
+      const c = await appelGemini(g, 'redaction', texte, SCHEMA, 0.3);
+      questions = questions.concat(nettoyer(Array.isArray(c.donnees?.questions) ? c.donnees.questions : [], temps, defaut));
+    } catch { /* on garde les questions complètes */ }
+  }
   const ordre: Record<Difficulte, number> = { facile: 0, moyen: 1, difficile: 2 };
   questions.sort((a, b) => ordre[a.difficulte || 'moyen'] - ordre[b.difficulte || 'moyen']);
   const compte = DIFFICULTES.map((k) => questions.filter((q) => q.difficulte === k).length);
@@ -221,7 +282,7 @@ export async function genererQuestions(g: GestionIA, d: DemandeIA, medias?: Outi
   if (d.verifier !== false && questions.length) await etape('verification', async () => {
     const schema = {
       type: 'OBJECT',
-      properties: { questions: { type: 'ARRAY', items: { type: 'OBJECT', properties: { ...PROPRIETES_QUESTION, statut: { type: 'STRING', enum: ['ok', 'corrigee', 'douteuse'] }, remarque: { type: 'STRING' } }, required: ['type', 'texte', 'difficulte', 'statut'] } } },
+      properties: { questions: { type: 'ARRAY', items: { type: 'OBJECT', properties: { ...PROPRIETES_QUESTION, statut: { type: 'STRING', enum: ['ok', 'corrigee', 'douteuse'] }, remarque: { type: 'STRING' } }, required: ['type', 'texte', 'difficulte', 'reponses', 'statut'] } } },
       required: ['questions']
     };
     const texte = [
@@ -234,8 +295,8 @@ export async function genererQuestions(g: GestionIA, d: DemandeIA, medias?: Outi
     const v = await appelGemini(g, 'verification', texte, schema, 0.2, red.instance.id);
     const brut: any[] = Array.isArray(v.donnees?.questions) ? v.donnees.questions : [];
     if (brut.length !== questions.length) throw new Error('reponseIllisible');
-    // un curseur abîmé par la vérification : on garde la version d'origine
-    const corrigees = nettoyer(brut.map((b, i) => (reparerCurseur(b) ? b : questions[i])), temps, defaut);
+    // une question abîmée par la vérification (curseur, propositions disparues…) : on garde la version d'origine
+    const corrigees = nettoyer(brut.map((b, i) => (reparerQuestion(b) ? b : questions[i])), temps, defaut);
     if (corrigees.length !== questions.length) throw new Error('reponseIllisible');
     questions = questions.map((q, i) => ({ ...corrigees[i], id: q.id }));
     verifs = brut.map((x, i) => ({ id: questions[i].id, statut: ['ok', 'corrigee', 'douteuse'].includes(x?.statut) ? x.statut : 'ok', remarque: typeof x?.remarque === 'string' ? x.remarque.slice(0, 300) : '' }));
