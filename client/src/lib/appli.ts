@@ -1,6 +1,6 @@
 // Accès aux fonctions de l'application de bureau (preload). Absent quand la page est ouverte dans un navigateur.
 export interface EtatTunnel { statut: 'arrete' | 'telechargement' | 'demarrage' | 'actif' | 'erreur'; url: string | null; erreur?: string; progression?: number }
-export interface ParamsAppli { cinematique: boolean; pleinEcran: boolean; port: number; portActuel: number; tunnel: boolean; dossier: string; dossierPerso: boolean; version: string; appli: boolean }
+export interface ParamsAppli { cinematique: boolean; pleinEcran: boolean; port: number; portActuel: number; tunnel: boolean; tunnelAdresse: string; aJetonTunnel: boolean; tunnelJeton?: string; dossier: string; dossierPerso: boolean; version: string; appli: boolean }
 interface KapoutApp {
   params: { get(): Promise<ParamsAppli>; set(p: Partial<ParamsAppli>): Promise<boolean> };
   pleinEcran(v?: boolean): Promise<boolean>;

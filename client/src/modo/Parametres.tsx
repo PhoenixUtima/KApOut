@@ -16,6 +16,8 @@ export function Parametres({ notifier }: Props) {
   const [ps, setPs] = useState<ParamsServeur | null>(null);
   const [reseau, setReseau] = useState<Reseau | null>(null);
   const [tunnel, setTunnel] = useState<EtatTunnel | null>(null);
+  const [adresseFixe, setAdresseFixe] = useState('');
+  const [jetonFixe, setJetonFixe] = useState('');
   const [cle, setCle] = useState('');
   const [mots, setMots] = useState('');
   const minuteur = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -23,7 +25,7 @@ export function Parametres({ notifier }: Props) {
   const charger = () => {
     api<ParamsServeur>('/params').then((p) => { setPs(p); setCle(p.geminiCle); setMots((p.motsInterdits || []).join('\n')); });
     api<Reseau>('/reseau').then(setReseau).catch(() => {});
-    a?.params.get().then(setPa);
+    a?.params.get().then((x) => { setPa(x); setAdresseFixe(x.tunnelAdresse || ''); });
   };
   useEffect(() => {
     charger();
@@ -85,7 +87,28 @@ export function Parametres({ notifier }: Props) {
                   </span>
                 </div>
                 {tunnel.url && <span className="select-all break-all font-bold text-k-violet">{tunnel.url}</span>}
-                {tunnel.erreur && <span className="text-sm font-bold text-[#e21b3c]">{tunnel.erreur}</span>}
+                {tunnel.erreur && <span className="text-sm font-bold text-[#e21b3c]">{T.parametres.tunnelErreurs[tunnel.erreur] || tunnel.erreur}</span>}
+              </div>
+            </Ligne>
+          )}
+          {a && pa && (
+            <Ligne label={T.parametres.tunnelFixe} aide={T.parametres.tunnelFixeAide}>
+              <div className="flex flex-col gap-2">
+                <input className="champ" placeholder="https://kapout.mondomaine.fr" value={adresseFixe} onChange={(e) => setAdresseFixe(e.target.value)} />
+                <input className="champ" type="password" autoComplete="off" placeholder={pa.aJetonTunnel ? T.parametres.tunnelJetonEnregistre : T.parametres.tunnelJeton} value={jetonFixe} onChange={(e) => setJetonFixe(e.target.value)} />
+                <div className="flex gap-2">
+                  <button className="btn btn-violet !py-2" onClick={async () => {
+                    const p: Partial<ParamsAppli> = { tunnelAdresse: adresseFixe.trim() };
+                    if (jetonFixe.trim()) p.tunnelJeton = jetonFixe.trim();
+                    await a.params.set(p); setJetonFixe('');
+                    a.params.get().then((x) => { setPa(x); setAdresseFixe(x.tunnelAdresse); });
+                    notifier(T.parametres.tunnelFixeOk, 'ok');
+                  }}>{T.commun.enregistrer}</button>
+                  {(pa.aJetonTunnel || pa.tunnelAdresse) && <button className="btn btn-gris !py-2" onClick={async () => {
+                    await a.params.set({ tunnelAdresse: '', tunnelJeton: '' }); setAdresseFixe(''); setJetonFixe(''); a.params.get().then(setPa);
+                  }}>{T.parametres.tunnelOublier}</button>}
+                </div>
+                <span className="text-sm font-bold text-gray-500">{pa.aJetonTunnel && pa.tunnelAdresse ? T.parametres.tunnelModeFixe : T.parametres.tunnelModeTemporaire}</span>
               </div>
             </Ligne>
           )}

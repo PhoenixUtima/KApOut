@@ -193,10 +193,10 @@ const fenetreDe = (e: Electron.IpcMainInvokeEvent) => BrowserWindow.fromWebConte
 
 ipcMain.handle('params:get', () => ({
   cinematique: params.cinematique, pleinEcran: params.pleinEcran, port: params.port, portActuel: port,
-  tunnel: params.tunnel, dossier: racine(), dossierPerso: !!params.dossierDonnees, version: app.getVersion(), appli: app.isPackaged
+  tunnel: params.tunnel, tunnelAdresse: params.tunnelAdresse, aJetonTunnel: !!params.tunnelJeton, dossier: racine(), dossierPerso: !!params.dossierDonnees, version: app.getVersion(), appli: app.isPackaged
 }));
 ipcMain.handle('params:set', (e, p: Partial<Parametres>) => {
-  const permis: (keyof Parametres)[] = ['cinematique', 'pleinEcran', 'port'];
+  const permis: (keyof Parametres)[] = ['cinematique', 'pleinEcran', 'port', 'tunnelAdresse', 'tunnelJeton'];
   const n: any = {};
   for (const k of permis) if (p && k in p) n[k] = (p as any)[k];
   params = nettoyerParams({ ...params, ...n });
@@ -226,10 +226,11 @@ ipcMain.handle('donnees:choisir', async (e) => {
 });
 ipcMain.handle('donnees:defaut', () => { params.dossierDonnees = ''; enregistrer(); serveur.stockage.preparer(); return racine(); });
 ipcMain.handle('parefeu:autoriser', () => autoriserPareFeu());
+const tunnelFixe = () => (params.tunnelJeton && params.tunnelAdresse ? { jeton: params.tunnelJeton, adresse: params.tunnelAdresse } : undefined);
 ipcMain.handle('tunnel:etat', () => tunnel.etat());
 ipcMain.handle('tunnel:activer', async (e, v: boolean) => {
   params.tunnel = !!v; enregistrer();
-  if (v) await tunnel.demarrer(port, (et) => fenetre?.webContents.send('tunnel:etat', et));
+  if (v) await tunnel.demarrer(port, (et) => fenetre?.webContents.send('tunnel:etat', et), tunnelFixe());
   else tunnel.arreter();
   return tunnel.etat();
 });
@@ -261,7 +262,7 @@ if (!app.requestSingleInstanceLock()) {
       dialog.showMessageBox({ type: 'warning', title: NOM, message: `Le port ${params.port} est déjà utilisé.`, detail: `KApOut utilise le port ${port} pour cette fois. Vous pouvez choisir un autre port dans Paramètres.` });
     }
     creerFenetre(true);
-    if (params.tunnel) tunnel.demarrer(port, (et) => fenetre?.webContents.send('tunnel:etat', et)).catch(() => {});
+    if (params.tunnel) tunnel.demarrer(port, (et) => fenetre?.webContents.send('tunnel:etat', et), tunnelFixe()).catch(() => {});
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => { tunnel.arreter(); serveur.arreter(); });

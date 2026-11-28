@@ -39,15 +39,25 @@ export class Tunnel {
     fs.renameSync(this.exe + '.tmp', this.exe);
   }
 
-  async demarrer(port: number, cb?: (e: EtatTunnel) => void) {
+  /** fixe : tunnel nommé créé dans le tableau de bord Cloudflare (jeton + adresse) ; sinon tunnel temporaire trycloudflare */
+  async demarrer(port: number, cb?: (e: EtatTunnel) => void, fixe?: { jeton: string; adresse: string }) {
     this.arreter();
     try { await this.telecharger(cb); }
     catch { this.maj({ statut: 'erreur', erreur: 'horsLigne' }, cb); return; }
     this.maj({ statut: 'demarrage', erreur: undefined }, cb);
-    const p = spawn(this.exe, ['tunnel', '--no-autoupdate', '--url', `http://localhost:${port}`], { windowsHide: true });
+    // le jeton passe par l'environnement (TUNNEL_TOKEN) plutôt que par la ligne de commande
+    const p = fixe
+      ? spawn(this.exe, ['tunnel', '--no-autoupdate', 'run'], { windowsHide: true, env: { ...process.env, TUNNEL_TOKEN: fixe.jeton } })
+      : spawn(this.exe, ['tunnel', '--no-autoupdate', '--url', `http://localhost:${port}`], { windowsHide: true });
     this.proc = p;
     const lire = (d: Buffer) => {
-      const m = d.toString().match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
+      const t = d.toString();
+      if (fixe) {
+        if (!this.url && /Registered tunnel connection/i.test(t)) { this.url = fixe.adresse; this.maj({ statut: 'actif', erreur: undefined }, cb); }
+        if (/Unauthorized|invalid token|token is not valid/i.test(t)) this.maj({ statut: 'erreur', erreur: 'jeton' }, cb);
+        return;
+      }
+      const m = t.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
       if (m && !this.url) { this.url = m[0]; this.maj({ statut: 'actif' }, cb); }
     };
     p.stdout?.on('data', lire);

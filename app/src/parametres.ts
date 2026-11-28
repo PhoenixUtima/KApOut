@@ -14,13 +14,15 @@ export interface Parametres {
   geminiCle: string;
   geminiModele: string;
   tunnel: boolean;              // adresse publique Cloudflare au démarrage
+  tunnelAdresse: string;        // tunnel nommé : adresse fixe (ex. https://kapout.mondomaine.fr)
+  tunnelJeton: string;          // tunnel nommé : jeton du connecteur (vide = tunnel temporaire)
   volume: number;               // 0 à 1
 }
 
 export const PARAMS_DEFAUT: Parametres = {
   cinematique: true, pleinEcran: false, port: 3456, raccourcis: false, pareFeu: false, dossierDonnees: '',
   adresseIP: '', filtrePseudos: true, motsInterdits: [], geminiCle: '', geminiModele: 'gemini-flash-latest',
-  tunnel: false, volume: 0.8
+  tunnel: false, tunnelAdresse: '', tunnelJeton: '', volume: 0.8
 };
 
 export function lireParams(fichier: string): Parametres {
@@ -50,6 +52,17 @@ export function nettoyerParams(p: any): Parametres {
     geminiCle: s(p?.geminiCle, d.geminiCle, 200).trim(),
     geminiModele: s(p?.geminiModele, d.geminiModele, 80).trim() || d.geminiModele,
     tunnel: b(p?.tunnel, d.tunnel),
+    tunnelAdresse: adresseTunnel(p?.tunnelAdresse),
+    tunnelJeton: s(p?.tunnelJeton, d.tunnelJeton, 2000).replace(/[^A-Za-z0-9_\-=.]/g, ''),
     volume: typeof p?.volume === 'number' && p.volume >= 0 && p.volume <= 1 ? p.volume : d.volume
   };
+}
+
+/** « kapout.exemple.fr » ou « https://kapout.exemple.fr/ » → « https://kapout.exemple.fr » ; invalide → '' */
+export function adresseTunnel(v: unknown): string {
+  if (typeof v !== 'string' || !v.trim()) return '';
+  try {
+    const u = new URL(/^https?:\/\//i.test(v.trim()) ? v.trim() : 'https://' + v.trim());
+    return /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(u.hostname) ? 'https://' + u.hostname.toLowerCase() : '';
+  } catch { return ''; }
 }
