@@ -96,7 +96,9 @@ export const fr = {
     premier: '1er', deuxieme: '2e', troisieme: '3e', gagnant: 'Victoire !',
     rapportEnregistre: 'Rapport enregistré', voirRapport: 'Voir le rapport', accueil: 'Retour aux quiz',
     pinLabel: 'PIN du jeu', options: 'Options', enchainementAuto: 'Enchaînement automatique', questionsAleatoires: 'Questions dans le désordre',
-    musique: 'Musique', adresse: 'Adresse', fin: 'Partie terminée', nouvellePartie: 'Rejouer ce quiz',
+    musique: 'Musique', playlist: 'Bande originale', playlistAide: 'Ambiance musicale de la partie',
+    playlists: { melange: 'Mélange', funk: 'Funk', jazz: 'Jazz', electro: 'Électro' } as Record<string, string>,
+    adresse: 'Adresse', fin: 'Partie terminée', nouvellePartie: 'Rejouer ce quiz',
     diapo: 'Diapositive', pointsDoubles: 'Double points !', sansPoints: 'Sans points',
     equipes: 'Équipes', melangerEquipes: 'Répartir au hasard', personne: 'Personne pour l’instant',
     deconnecte: 'déconnecté', pasDeJoueur: 'Il faut au moins un joueur pour démarrer.',
@@ -190,7 +192,7 @@ export const fr = {
     nbReponses: (n: number) => `${n} réponse${n > 1 ? 's' : ''}`
   },
   parametres: {
-    titre: 'Paramètres', demarrage: 'Démarrage', pleinEcran: 'Plein écran au démarrage', cinematique: 'Cinématique d’ouverture',
+    titre: 'Paramètres', demarrage: 'Démarrage', pleinEcran: 'Plein écran au démarrage', cinematique: 'Cinématique d’ouverture', sonsBoutons: 'Sons des boutons',
     reseau: 'Réseau', port: 'Port réseau', portAide: 'Pris en compte au prochain démarrage.', portActuel: (p: number) => `Port utilisé en ce moment : ${p}`,
     carte: 'Carte réseau pour le QR code', auto: 'Automatique', pareFeu: 'Autoriser KApOut dans le pare-feu Windows',
     pareFeuAide: 'À refaire si les téléphones n’arrivent pas à rejoindre la partie.', pareFeuOk: 'Règle de pare-feu ajoutée.', pareFeuKo: 'Autorisation annulée ou refusée.',

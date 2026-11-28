@@ -354,3 +354,14 @@ describe('mode jeu de plateau', () => {
     expect(p.vueHote().plateau?.gagnant?.nom).toBe('Bob');
   });
 });
+
+describe('bande originale', () => {
+  it('playlist au choix, valeur inconnue ignorée', () => {
+    const p = new Partie('1', quiz([q('Q1')]), deps());
+    expect(p.options.playlist).toBe('melange');
+    p.changerOptions({ playlist: 'jazz' });
+    expect(p.vueHote().options.playlist).toBe('jazz');
+    p.changerOptions({ playlist: 'disco' as any });
+    expect(p.options.playlist).toBe('jazz');
+  });
+});

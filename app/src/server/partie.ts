@@ -8,8 +8,7 @@ import {
   type Statistiques, type Correction, type QuestionPublique, type ReponseJoueur, type Rapport, type EtatPlateau,
   type Equipe, type PionPlateau, type Difficulte,
   pointsReponse, bonusSerie, comptePoints, estCorrecte, nettoyerReponse, questionJouable, problemesQuestion,
-  normaliserTexte, nettoyerPseudo, pseudoInjurieux, COULEURS_PIONS, MOTS_INTERDITS_DEFAUT
-} from '@kapout/shared';
+  normaliserTexte, nettoyerPseudo, pseudoInjurieux, COULEURS_PIONS, MOTS_INTERDITS_DEFAUT, PLAYLISTS } from '@kapout/shared';
 
 export const DUREE_ANNONCE = 5000;
 export const DUREE_AUTO = 6000;       // enchaînement automatique des résultats / classement
@@ -39,7 +38,7 @@ export interface DepsPartie {
   filtreActif?: () => boolean;
 }
 
-export const OPTIONS_DEFAUT: OptionsPartie = { questionsAleatoires: false, enchainementAuto: false, musique: true };
+export const OPTIONS_DEFAUT: OptionsPartie = { questionsAleatoires: false, enchainementAuto: false, musique: true, playlist: 'melange' };
 
 function melanger<T>(t: T[]): T[] {
   const a = t.slice();
@@ -455,6 +454,7 @@ export class Partie {
   changerOptions(o: Partial<OptionsPartie>) {
     if (typeof o.enchainementAuto === 'boolean') this.options.enchainementAuto = o.enchainementAuto;
     if (typeof o.musique === 'boolean') this.options.musique = o.musique;
+    if (typeof o.playlist === 'string' && (PLAYLISTS as string[]).includes(o.playlist)) this.options.playlist = o.playlist;
     if (typeof o.questionsAleatoires === 'boolean' && this.phase === 'lobby' && this.quiz.mode === 'classique') {
       this.options.questionsAleatoires = o.questionsAleatoires;
       const qs = this.quiz.questions.filter((q) => problemesQuestion(q).length === 0).map(questionJouable);

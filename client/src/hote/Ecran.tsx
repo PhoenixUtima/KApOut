@@ -70,14 +70,14 @@ function useSonsPartie(vue: VueHote, actif: boolean, socket: SocketK) {
 
   useEffect(() => {
     if (!actif) { sons.musique(''); return; }
-    const m = vue.options.musique;
-    if (vue.phase === 'lobby') sons.musique(m ? 'lobby' : '');
-    else if (vue.phase === 'plateau') sons.musique(m ? 'plateau' : '');
-    else if (vue.phase === 'reponses') sons.musique(m && !vue.pause ? 'question' : '');
-    else if (vue.phase === 'classement') sons.musique(m ? 'lobby' : '');
-    else if (vue.phase === 'podium' || vue.phase === 'fin') sons.musique(m ? 'podium' : '');
-    else sons.musique('');
-  }, [actif, vue.phase, vue.options.musique, vue.pause]);
+    const m = vue.options.musique, l = vue.options.playlist || 'melange';
+    if (vue.phase === 'lobby') sons.musique(m ? 'lobby' : '', l);
+    else if (vue.phase === 'plateau') sons.musique(m ? 'plateau' : '', l);
+    else if (vue.phase === 'reponses') sons.musique(m && !vue.pause ? 'question' : '', l);
+    else if (vue.phase === 'classement') sons.musique(m ? 'lobby' : '', l);
+    else if (vue.phase === 'podium' || vue.phase === 'fin') sons.musique(m ? 'podium' : '', l);
+    else sons.musique('', l);
+  }, [actif, vue.phase, vue.options.musique, vue.options.playlist, vue.pause]);
 
   useEffect(() => () => sons.musique(''), []);
 

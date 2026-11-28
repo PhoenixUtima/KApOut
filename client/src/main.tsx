@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import './styles.css';
 import './lib/cle';
 import { Joueur } from './joueur/Joueur';
+import { brancherSonsBoutons } from './lib/sons';
+
+brancherSonsBoutons();
 
 // Une seule page pour les 3 interfaces : / = joueur (téléphone), /modo = espace modérateur, /ecran = écran projeté.
 // L'espace modérateur et l'écran ne sont chargés que dans l'appli (le téléphone ne télécharge que la partie joueur).

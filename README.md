@@ -4,7 +4,7 @@ Quiz en temps réel pour la classe, les soirées ou les formations : l'animateur
 
 - **Mode classique** : les questions s'enchaînent (annonce, réponses, histogramme, classement, podium).
 - **Mode jeu de plateau** : plateau de cases réglé à l'avance (taille, question par case, bonus/malus, difficulté facile/moyenne/difficile qui multiplie les points et fait avancer plus loin). Objectif de victoire au choix : premier à l'arrivée (exacte ou non), premier à N points, ou meilleur score après N tours. L'animateur lance le dé virtuel et déplace les pions (un par joueur ou un par équipe).
-- **Musiques** originales composées et rendues avec FL Studio (`scripts/musique/`), enchaînées en playlist.
+- **Musiques** originales composées et rendues avec FL Studio (`scripts/musique/`) : 13 morceaux en 4 bandes originales au choix (Mélange, Funk, Jazz, Électro), enchaînés avec fondu. Petits sons sur les boutons (désactivables).
 - **8 types de cartes** : quiz (choix unique ou multiple), vrai/faux, réponse à taper, curseur, puzzle, sondage, nuage de mots, diapositive.
 - **Médias** : images (PC ou lien, converties en WebP) et vidéos YouTube (début/fin, chrono pendant ou après la vidéo).
 - **IA** : génération de questions avec Gemini (clé gratuite à mettre dans Paramètres).

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { appli, type EtatTunnel, type ParamsAppli } from '../lib/appli';
-import { reglerVolume, revelation } from '../lib/sons';
+import { reglerVolume, revelation, sonsBoutonsActifs, activerSonsBoutons } from '../lib/sons';
 import { T, erreur as texteErreur } from '../i18n';
 import { Icone } from '../composants/Icone';
 
@@ -16,6 +16,7 @@ export function Parametres({ notifier }: Props) {
   const [ps, setPs] = useState<ParamsServeur | null>(null);
   const [reseau, setReseau] = useState<Reseau | null>(null);
   const [tunnel, setTunnel] = useState<EtatTunnel | null>(null);
+  const [sonsBoutons, setSonsBoutons] = useState(sonsBoutonsActifs());
   const [adresseFixe, setAdresseFixe] = useState('');
   const [jetonFixe, setJetonFixe] = useState('');
   const [cle, setCle] = useState('');
@@ -162,6 +163,7 @@ export function Parametres({ notifier }: Props) {
               <input type="range" min={0} max={1} step={0.05} className="curseur-k clair w-64" value={ps.volume}
                 onChange={(e) => { const v = +e.target.value; setPs({ ...ps, volume: v }); reglerVolume(v); clearTimeout(minuteur.current); minuteur.current = setTimeout(() => { majServeur({ volume: v }, false); revelation(); }, 300); }} />
             </Ligne>
+            <Case label={T.parametres.sonsBoutons} valeur={sonsBoutons} onChange={(v) => { activerSonsBoutons(v); setSonsBoutons(v); }} />
           </Section>
         )}
 

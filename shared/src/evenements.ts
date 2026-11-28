@@ -71,10 +71,15 @@ export interface EtatPlateau {
   difficulteEnCours: Difficulte | null;
 }
 
+/** Bande originale : une ambiance pour toute la partie, ou un mélange de tout */
+export type Playlist = 'melange' | 'funk' | 'jazz' | 'electro';
+export const PLAYLISTS: Playlist[] = ['melange', 'funk', 'jazz', 'electro'];
+
 export interface OptionsPartie {
   questionsAleatoires: boolean;
   enchainementAuto: boolean;     // résultats / classement passent tout seuls après quelques secondes
   musique: boolean;
+  playlist: Playlist;
 }
 
 /** Vue de l'animateur (fenêtre de l'appli et écran projeté) */

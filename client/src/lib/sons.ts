@@ -1,5 +1,6 @@
 // KApOut — effets sonores générés en Web Audio + musiques originales (client/public/musique, composées par
 // scripts/musique/compose.py et rendues avec FL Studio) : rien qui soit soumis aux droits d'un tiers.
+import type { Playlist } from '@kapout/shared';
 let ctx: AudioContext | null = null;
 let maitre: GainNode | null = null;
 let volume = 0.8;
@@ -71,13 +72,21 @@ function grosseCaisse(c: AudioContext, dest: AudioNode, t: number, gain = 0.9) {
    la musique ne tourne plus en boucle sur quelques mesures. Les morceaux de question démarrent
    à un endroit au hasard, pour ne pas toujours entendre le même début. */
 
-const LISTES = {
-  lobby: ['lobby-funk', 'lobby-chill', 'lobby-house'],
-  plateau: ['plateau-jazz', 'plateau-ambiance', 'lobby-chill'],
-  question: ['question-pulse', 'question-cordes', 'question-jazz'],
-  podium: ['podium']
-} as const;
-export type NomMusique = keyof typeof LISTES | '';
+type Ambiance = 'lobby' | 'plateau' | 'question' | 'podium';
+export type NomMusique = Ambiance | '';
+/** plusieurs playlists (bande originale au choix de l'animateur) ; « mélange » pioche dans tout */
+const PLAYLISTS: Record<Playlist, Record<Ambiance, string[]>> = {
+  funk: { lobby: ['lobby-funk', 'plateau-funk'], plateau: ['plateau-funk', 'lobby-funk'], question: ['question-cordes'], podium: ['podium'] },
+  jazz: { lobby: ['lobby-jazz', 'plateau-jazz'], plateau: ['plateau-jazz', 'lobby-jazz'], question: ['question-jazz'], podium: ['podium-jazz'] },
+  electro: { lobby: ['lobby-house', 'lobby-chill'], plateau: ['plateau-ambiance', 'lobby-chill'], question: ['question-pulse'], podium: ['podium-electro'] },
+  melange: {
+    lobby: ['lobby-funk', 'lobby-chill', 'lobby-house', 'lobby-jazz'],
+    plateau: ['plateau-jazz', 'plateau-ambiance', 'plateau-funk', 'lobby-chill'],
+    question: ['question-pulse', 'question-cordes', 'question-jazz'],
+    podium: ['podium', 'podium-jazz', 'podium-electro']
+  }
+};
+let playlist: Playlist = 'melange';
 
 const FONDU = 1.2;
 const GAIN_MUSIQUE = 0.75;
@@ -86,15 +95,15 @@ let piste: Piste | null = null;
 let nomMusique: NomMusique = '';
 const derniers: Record<string, string> = {};
 
-function choisir(nom: keyof typeof LISTES): string {
-  const l = LISTES[nom];
+function choisir(nom: Ambiance): string {
+  const l = PLAYLISTS[playlist][nom];
   const possibles = l.length > 1 ? l.filter((x) => x !== derniers[nom]) : l;
   const m = possibles[Math.floor(Math.random() * possibles.length)];
   derniers[nom] = m;
   return m;
 }
 
-function jouer(nom: keyof typeof LISTES): Piste | null {
+function jouer(nom: Ambiance): Piste | null {
   const a = audio();
   if (!a) return null;
   const { c, m } = a;
@@ -129,8 +138,9 @@ function jouer(nom: keyof typeof LISTES): Piste | null {
   return p;
 }
 
-export function musique(nom: NomMusique) {
-  if (nom === nomMusique) return;
+export function musique(nom: NomMusique, liste: Playlist = playlist) {
+  if (nom === nomMusique && liste === playlist) return;
+  playlist = liste;
   piste?.fin();
   piste = null;
   nomMusique = nom;
@@ -138,6 +148,42 @@ export function musique(nom: NomMusique) {
 }
 
 /* ---------------- effets ---------------- */
+
+/** petit « clac » mécanique des boutons (désactivable dans les paramètres) */
+let sonsBoutons = (() => { try { return localStorage.getItem('kapout.sonsBoutons') !== '0'; } catch { return true; } })();
+export const sonsBoutonsActifs = () => sonsBoutons;
+export function activerSonsBoutons(v: boolean) { sonsBoutons = v; try { localStorage.setItem('kapout.sonsBoutons', v ? '1' : '0'); } catch {} }
+export function clic(fort = false) {
+  if (!sonsBoutons) return;
+  const a = audio(); if (!a) return;
+  const t = a.c.currentTime;
+  const h = (Math.random() - 0.5) * 0.6;
+  note(a.c, a.m, (fort ? 76 : 83) + h, t, 0.05, 'triangle', fort ? 0.2 : 0.13, -7);
+  note(a.c, a.m, (fort ? 52 : 59) + h, t, 0.07, 'sine', fort ? 0.22 : 0.14, -5);
+  bruit(a.c, a.m, t, 0.025, fort ? 0.12 : 0.08, 3500, 'bandpass');
+}
+/** basculement (interrupteur, case à cocher) : deux petits clics */
+export function bascule(v: boolean) {
+  if (!sonsBoutons) return;
+  const a = audio(); if (!a) return;
+  const t = a.c.currentTime;
+  note(a.c, a.m, v ? 79 : 86, t, 0.04, 'triangle', 0.12);
+  note(a.c, a.m, v ? 86 : 79, t + 0.05, 0.05, 'triangle', 0.12);
+}
+/** branche les sons sur tous les boutons de la page */
+export function brancherSonsBoutons() {
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const el = (e.target as Element | null)?.closest?.('button, a.btn, [role=button], input[type=checkbox], input[type=radio], label');
+    if (!el || (el as HTMLButtonElement).disabled || el.closest('[data-sans-clic]')) return;
+    if (el.matches('input[type=checkbox], input[type=radio], label')) {
+      const i = el.matches('input') ? (el as HTMLInputElement) : (el.querySelector('input[type=checkbox], input[type=radio]') as HTMLInputElement | null);
+      if (i && !i.disabled) bascule(!i.checked);
+      return;
+    }
+    clic(el.matches('.btn-vert, .btn-violet, .btn-rouge, [data-clic-fort]'));
+  }, true);
+}
 
 export function tic(urgent = false) {
   const a = audio(); if (!a) return;

@@ -7,11 +7,20 @@ import { BoutonPleinEcran } from '../composants/PleinEcran';
 import { Confirmation } from '../composants/Modale';
 import type { PropsEcran } from './Ecran';
 import { Icone } from '../composants/Icone';
+import { PLAYLISTS, type Playlist } from '@kapout/shared';
 
 export function Controles({ vue, socket, projectionOuverte, onAccueil }: PropsEcran) {
   const [muet, setMuet] = useState(sonCoupe());
   const [confirmer, setConfirmer] = useState(false);
   const p = vue.phase;
+
+  // la dernière bande originale choisie est reprise à la partie suivante
+  useEffect(() => {
+    if (p !== 'lobby') return;
+    let l: string | null = null;
+    try { l = localStorage.getItem('kapout.playlist'); } catch {}
+    if (l && (PLAYLISTS as string[]).includes(l) && l !== vue.options.playlist) socket.emit('hote:options', { playlist: l as Playlist });
+  }, [vue.pin]); // eslint-disable-line
 
   // raccourcis clavier : Espace / Entrée = suivant, P = pause
   useEffect(() => {
@@ -59,7 +68,19 @@ export function Controles({ vue, socket, projectionOuverte, onAccueil }: PropsEc
         )}
         <button className="btn btn-noir !px-3 !py-2 text-sm" onClick={() => { couperSon(!muet); setMuet(!muet); }} title={muet ? T.ecran.remettreSon : T.ecran.couperSon}>{muet ? <Icone nom="muet" /> : <Icone nom="son" />}</button>
         {p === 'lobby' && (
-          <button className={'btn !px-3 !py-2 text-sm ' + (vue.options.musique ? 'btn-noir' : 'btn-gris')} onClick={() => socket.emit('hote:options', { musique: !vue.options.musique })}><Icone nom="musique" /> {T.ecran.musique}</button>
+          <>
+            <button className={'btn !px-3 !py-2 text-sm ' + (vue.options.musique ? 'btn-noir' : 'btn-gris')} onClick={() => socket.emit('hote:options', { musique: !vue.options.musique })}><Icone nom="musique" /> {T.ecran.musique}</button>
+            {vue.options.musique && (
+              <div className="flex items-stretch bg-black/40 p-1" role="group" aria-label={T.ecran.playlist}>
+                {PLAYLISTS.map((l) => (
+                  <button key={l} className={'px-2.5 py-1 text-xs font-black uppercase tracking-wide ' + ((vue.options.playlist || 'melange') === l ? 'bg-white text-k-violet' : 'text-white/80 hover:bg-white/10')}
+                    title={T.ecran.playlistAide} onClick={() => { socket.emit('hote:options', { playlist: l }); try { localStorage.setItem('kapout.playlist', l); } catch {} }}>
+                    {T.ecran.playlists[l]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
         )}
         <BoutonPleinEcran />
         <div className="flex-1" />

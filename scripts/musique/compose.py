@@ -367,10 +367,109 @@ def plateau_ambiance():
     for k in s.tons('Am7', 52, 76): s.n(PI, m, 0, 4, k, 78); s.n(P1, m, 0, 4, k, 80)
     return s, m + 2
 
+def plateau_funk():
+    s = Morceau('Instrumental/Funk.flp', 96, 'G', 'mix', 111, swing=.12)
+    D, B, G1, G2, KB, BR, ST = 0, 1, 2, 3, 4, 5, 6
+    a = ['G7', 'G7', 'C7', 'C7', 'G7', 'G7', 'D7', 'C7']; b = ['Am7', 'D7', 'Bm7', 'Em7', 'Am7', 'D7', 'Cmaj7', 'D7']
+    m = 0
+    for i in range(4): s.accords(KB, m + i, a[i], 'comp', 55, 72, 76); s.batterie(D, m + i, 'chill', .4, fill=i == 3) if i >= 2 else None
+    m += 4
+    for rep in range(4):
+        prog = b if rep == 2 else a
+        for i, x in enumerate(prog):
+            s.batterie(D, m + i, 'funk', .55 + .1 * (rep % 2), fill=i == 7); s.basse(B, m + i, x, 'funk', 31)
+            s.accords(G1, m + i, x, 'scratch', 52, 70, 64)
+            s.accords(KB, m + i, x, 'comp' if rep % 2 == 0 else 'stabs', 55, 74, 74)
+            if rep == 3: s.accords(ST, m + i, x, 'tenu', 62, 79, 66)
+        if rep in (1, 3):
+            mo = s.phrase(G2, m, prog[:4], 62, 79, .5, 92); s.phrase(G2, m + 4, prog[4:], 62, 79, .5, 92, motif=mo)
+        if rep == 2:
+            mo = s.phrase(BR, m, prog[:4], 64, 81, .55, 96); s.phrase(BR, m + 4, prog[4:], 64, 81, .55, 96, motif=mo)
+        m += 8
+    for k in s.tons('G7', 55, 74): s.n(KB, m, 0, 3, k, 80)
+    s.n(B, m, 0, 2, 31, 105); s.n(D, m, 0, 1, 49, 100)
+    return s, m + 2
+
+def lobby_jazz():
+    s = Morceau('Instrumental/Jazz.flp', 132, 'Eb', 'maj', 122, swing=.33)
+    D, B, G1, G2, K1, K2, BR, TB, SX, ST, WW = range(11)
+    grille = ['Ebmaj7', 'Cm7', 'Fm7', 'Bb7', 'Gm7', 'C7', 'Fm7', 'Bb7', 'Abmaj7', 'Abm7', 'Gm7', 'C7', 'Fm7', 'Bb7', 'Ebmaj7', 'Bb7']
+    m = 0
+    for i in range(4): s.accords(K1, m + i, grille[i], 'comp', 57, 74, 76); s.basse(B, m + i, grille[i], 'marche', 34, grille[i + 1])
+    m += 4
+    for tour in range(3):
+        for i, x in enumerate(grille):
+            mm = m + i; suiv = grille[(i + 1) % 16]
+            s.batterie(D, mm, 'swing', .75 + .1 * tour); s.basse(B, mm, x, 'marche', 34, suiv)
+            s.accords(K1 if tour != 1 else G1, mm, x, 'comp', 57, 74, 76)
+            if tour == 2: s.accords(BR, mm, x, 'charleston', 58, 76, 80)
+        inst = [SX, WW, SX][tour]
+        mo = s.phrase(inst, m, grille[:4], 63, 82, .65, 98)
+        for r in range(1, 4): s.phrase(inst, m + 4 * r, grille[4 * r:4 * r + 4], 63, 82, .65, 98, motif=mo if r != 2 else None)
+        m += 16
+    for k in s.tons('Ebmaj7', 58, 79): s.n(K1, m, 0, 4, k, 82); s.n(SX, m, 0, 3, 75, 92)
+    s.n(B, m, 0, 3, 39, 100); s.n(D, m, 0, 2, 51, 92)
+    return s, m + 2
+
+def podium_jazz():
+    s = Morceau('Instrumental/Jazz.flp', 150, 'C', 'maj', 133, swing=.3)
+    D, B, G1, G2, K1, K2, BR, TB, SX, ST, WW = range(11)
+    prog = ['Cmaj7', 'A7', 'Dm7', 'G7', 'Em7', 'A7', 'Dm7', 'G7']
+    m = 0
+    for s_, d, k in ((0, .5, 67), (.5, .5, 67), (1, .5, 67), (1.5, 2.5, 72)):
+        for x in (0, 4, 7): s.n(BR, m, s_, d, k + x, 114); s.n(TB, m, s_, d, k - 12 + x, 100)
+    s.n(D, m, 1.5, 1, 49, 118); m += 2
+    for blk in range(4):
+        for i, x in enumerate(prog):
+            mm = m + i; suiv = prog[(i + 1) % 8]
+            s.batterie(D, mm, 'swing', 1, fill=False)
+            if i == 0: s.n(D, mm, 0, 1, 49, 112)
+            s.basse(B, mm, x, 'marche', 36, suiv)
+            s.accords(BR, mm, x, 'charleston', 60, 77, 96); s.accords(TB, mm, x, 'charleston', 48, 60, 90)
+            s.accords(K1, mm, x, 'comp', 57, 74, 74)
+        inst = [SX, BR, SX, WW][blk]
+        mo = s.phrase(inst, m, prog[:4], 65, 84, .7, 108); s.phrase(inst, m + 4, prog[4:], 65, 84, .7, 108, motif=mo)
+        m += 8
+    for k in (60, 64, 67, 71, 74): s.n(BR, m, 0, 3, k + 12, 114); s.n(TB, m, 0, 3, k - 12, 100); s.n(SX, m, 0, 3, k, 96)
+    s.n(B, m, 0, 3, 36, 112); s.n(D, m, 0, 2, 49, 120)
+    return s, m + 2
+
+def podium_electro():
+    s = Morceau('Electronic/EDM-House.flp', 126, 'C', 'maj', 144)
+    KI, SN, HH, SUB, B1, B2, S1, S2 = 0, 1, 2, 4, 5, 6, 7, 8
+    prog = ['C', 'G', 'Am', 'F']
+    def kit(m, inten, fill=False):
+        for b in range(4): s.n(KI, m, b, .25, 36, int(118 * (.8 + .2 * inten)))
+        for b in range(4): s.n(HH, m, b + .5, .2, 60, 96)
+        if inten > .6:
+            for i in range(16): s.n(HH, m, i / 4, .1, 60, 52)
+            s.n(SN, m, 1, .25, 60, 104); s.n(SN, m, 3, .25, 60, 108)
+        if fill:
+            for i in range(16): s.n(SN, m, i / 4, .1, 60, 50 + i * 4)
+    m = 0
+    for i in range(8):  # montée
+        for k in range(16 if i >= 4 else 8): s.n(SN, m + i, k * (4 / (16 if i >= 4 else 8)), .1, 60, 50 + i * 7)
+        s.accords(S1, m + i, prog[i % 4], 'tenu', 60, 76, 72)
+        s.accords(S2, m + i, prog[i % 4], 'arpege16', 64, 84, 60 + i * 4)
+    m += 8
+    for sec in range(3):
+        for i in range(16):
+            x = prog[i % 4]; kit(m + i, 1 if sec != 1 else .5, fill=i == 15 and sec == 1)
+            s.basse(B2, m + i, x, 'house', 36); s.basse(SUB, m + i, x, 'long', 24)
+            s.accords(S1, m + i, x, 'stabs' if sec != 1 else 'tenu', 60, 77, 86)
+            if sec == 2: s.accords(S2, m + i, x, 'arpege16', 72, 88, 62)
+        mo = s.phrase(S2 if sec != 2 else S1, m, prog, 67, 86, .75, 100)
+        for r in range(1, 4): s.phrase(S2 if sec != 2 else S1, m + 4 * r, prog, 67, 86, .75, 100, motif=mo)
+        m += 16
+    for k in s.tons('C', 60, 84): s.n(S1, m, 0, 4, k, 90)
+    s.n(KI, m, 0, .5, 36, 120); s.n(SUB, m, 0, 3, 24, 110)
+    return s, m + 2
+
 MORCEAUX = {
     'lobby-funk': lobby_funk, 'lobby-chill': lobby_chill, 'lobby-house': lobby_house,
     'question-pulse': question_pulse, 'question-cordes': question_cordes, 'question-jazz': question_jazz,
     'podium': podium, 'plateau-jazz': plateau_jazz, 'plateau-ambiance': plateau_ambiance,
+    'plateau-funk': plateau_funk, 'lobby-jazz': lobby_jazz, 'podium-jazz': podium_jazz, 'podium-electro': podium_electro,
 }
 if __name__ == '__main__':
     noms = sys.argv[1:] or list(MORCEAUX)
