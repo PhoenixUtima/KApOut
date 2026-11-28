@@ -240,7 +240,7 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
       </Modale>
 
       <ModaleReglages ouverte={reglages} onFermer={() => setReglages(false)} quiz={quiz} modifier={modifier} notifier={notifier} iaMusique={iaMusique} onIaMusique={choisirMusiquesIA} />
-      <ModaleIA ouverte={ia} onFermer={() => setIa(false)} onParametres={() => sortir(onParametres)}
+      <ModaleIA ouverte={ia} onFermer={() => setIa(false)} onParametres={() => sortir(onParametres)} existantes={quiz.questions}
         onAjouter={(nouvelles) => {
           // remplace la question vide du nouveau quiz plutôt que de la garder
           modifier((z) => {

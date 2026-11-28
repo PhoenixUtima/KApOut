@@ -203,7 +203,8 @@ export const fr = {
     types: 'Types de questions', public: 'Public (facultatif)', publicPlaceholder: 'ex. élèves de CM2',
     generer: 'Générer', generation: 'L’IA réfléchit…', ajouter: (n: number) => `Ajouter ${n} question${n > 1 ? 's' : ''}`,
     verifier: 'Relis les questions : l’IA peut se tromper.', pasDeCle: 'Pour utiliser l’IA, ajoute ta clé Gemini gratuite dans Paramètres.',
-    allerParametres: 'Ouvrir les paramètres', internet: 'Cette fonction a besoin d’Internet.'
+    allerParametres: 'Ouvrir les paramètres', internet: 'Cette fonction a besoin d’Internet.',
+    doublonQuiz: 'Doublon : déjà dans le quiz', doublonDe: (n: number) => `Doublon de la question ${n}`
   },
   instancesIA: {
     aucune: 'Aucune clé : ajoute au moins une clé Gemini pour utiliser l’IA.',

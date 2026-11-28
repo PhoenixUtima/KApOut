@@ -4,7 +4,7 @@
 // Pour chaque tâche, on prend l'instance la moins utilisée aujourd'hui. Les clés restent sur ce PC.
 import {
   type Question, type TypeQuestion, type Quiz, type Playlist, type Difficulte, type InstanceIA, type RoleIA, type RepartitionNiveaux,
-  normaliserQuiz, MUSIQUES, PLAYLISTS, DIFFICULTES, fichesPourIA, instancesPour, jourQuota, modeleSature
+  normaliserQuiz, MUSIQUES, PLAYLISTS, DIFFICULTES, fichesPourIA, instancesPour, jourQuota, modeleSature, trouverDoublons
 } from '@kapout/shared';
 import { chercherCommons, candidatsCommons, telecharger, type TrouveCommons } from './commons';
 
@@ -21,6 +21,8 @@ export interface DemandeIA {
   images?: boolean;
   sons?: boolean;
   musiques?: boolean;
+  /** questions déjà dans le quiz (textes) : l'IA ne doit pas les répéter */
+  existantes?: string[];
 }
 
 /** accès aux instances (lecture + compteurs), fourni par le serveur */
@@ -71,8 +73,18 @@ const REGLES_TYPES = [
   `- "puzzle" : elements = 4 éléments courts dans le BON ordre (chronologique, taille…), et la question dit selon quel ordre.`,
   `- "sondage" : "reponses" = 2 à 4 propositions (jamais vides), toutes correcte=false.`,
   `- Pour les types sans propositions (texte, curseur, puzzle), "reponses" = [].`,
-  `- Question claire, max 120 caractères. Faits exacts et vérifiables uniquement.`
+  `- Question claire, max 120 caractères. Faits exacts et vérifiables uniquement.`,
+  `- Aucun doublon : jamais deux questions sur le même fait, ni la même question reformulée, ni deux fois la même bonne réponse.`
 ];
+
+/** questions déjà dans le quiz (textes, bornés) */
+const listeExistantes = (d: DemandeIA): string[] =>
+  (Array.isArray(d.existantes) ? d.existantes : []).filter((t): t is string => typeof t === 'string' && !!t.trim()).slice(0, 300).map((t) => t.trim().slice(0, 200));
+
+/** consigne « ne répète pas celles-ci » (au plus 150 questions citées pour ne pas alourdir la demande) */
+const consigneDejaPosees = (textes: string[]) => textes.length
+  ? [`Ces questions existent déjà : n'en répète AUCUNE, même reformulée, et ne demande pas le même fait :`, ...textes.slice(0, 150).map((t) => `- ${t}`)].join('\n')
+  : '';
 
 /** nombre de questions par niveau (total entre 1 et 30) */
 export function repartitionDemande(d: DemandeIA): RepartitionNiveaux {
@@ -94,8 +106,9 @@ function consigne(d: DemandeIA, r: RepartitionNiveaux) {
     `Thème : ${d.theme}.${d.public ? ` Public : ${d.public}.` : ''}`,
     `Écris exactement ${r.facile + r.moyen + r.difficile} questions : ${niveaux}. Le champ "difficulte" de chaque question indique son niveau (facile = la plupart des gens savent ; moyen = il faut s'y connaître un peu ; difficile = pour les passionnés).`,
     `Types autorisés (varie-les) : ${types}.`,
-    `Règles :`, ...REGLES_TYPES
-  ].join('\n');
+    `Règles :`, ...REGLES_TYPES,
+    consigneDejaPosees(listeExistantes(d))
+  ].filter(Boolean).join('\n');
 }
 
 /** un nom de modèle Gemini plausible (« gemini-… ») ; sinon on prend les modèles par défaut */
@@ -266,10 +279,29 @@ export async function genererQuestions(g: GestionIA, d: DemandeIA, medias?: Outi
       questions = questions.concat(nettoyer(Array.isArray(c.donnees?.questions) ? c.donnees.questions : [], temps, defaut));
     } catch { /* on garde les questions complètes */ }
   }
+
+  // doublons (entre elles ou avec le quiz) : retirés, puis remplacés une fois par de nouvelles questions
+  const existantes = listeExistantes(d).map((texte) => ({ texte }));
+  const sansDoublons = (l: Question[]) => { const dbl = trouverDoublons(l, existantes); return { gardees: l.filter((_, i) => !dbl.has(i)), retirees: l.filter((_, i) => dbl.has(i)) }; };
+  let doublons = 0;
+  {
+    const x = sansDoublons(questions);
+    doublons = x.retirees.length;
+    questions = x.gardees;
+    if (x.retirees.length) {
+      try {
+        const rr: RepartitionNiveaux = { facile: 0, moyen: 0, difficile: 0 };
+        for (const q of x.retirees) rr[q.difficulte || defaut]++;
+        const texte = [consigne({ ...d, existantes: [] }, rr), consigneDejaPosees([...listeExistantes(d), ...questions.map((q) => q.texte)])].join('\n');
+        const c = await appelGemini(g, 'redaction', texte, SCHEMA, 0.9);
+        questions = sansDoublons(questions.concat(nettoyer(Array.isArray(c.donnees?.questions) ? c.donnees.questions : [], temps, defaut))).gardees;
+      } catch { /* on garde les questions sans doublon */ }
+    }
+  }
   const ordre: Record<Difficulte, number> = { facile: 0, moyen: 1, difficile: 2 };
   questions.sort((a, b) => ordre[a.difficulte || 'moyen'] - ordre[b.difficulte || 'moyen']);
   const compte = DIFFICULTES.map((k) => questions.filter((q) => q.difficulte === k).length);
-  etapes.push({ role: 'redaction', instance: red.instance.nom, ok: true, detail: `${questions.length} (${compte.join(' / ')})` });
+  etapes.push({ role: 'redaction', instance: red.instance.nom, ok: true, detail: `${questions.length} (${compte.join(' / ')})${doublons ? ` · ${doublons} doublon${doublons > 1 ? 's' : ''} remplacé${doublons > 1 ? 's' : ''}` : ''}` });
   let verifs: VerifIA[] = [];
 
   // les étapes suivantes sont facultatives : si l'une échoue, on garde ce qu'on a
@@ -300,8 +332,11 @@ export async function genererQuestions(g: GestionIA, d: DemandeIA, medias?: Outi
     if (corrigees.length !== questions.length) throw new Error('reponseIllisible');
     questions = questions.map((q, i) => ({ ...corrigees[i], id: q.id }));
     verifs = brut.map((x, i) => ({ id: questions[i].id, statut: ['ok', 'corrigee', 'douteuse'].includes(x?.statut) ? x.statut : 'ok', remarque: typeof x?.remarque === 'string' ? x.remarque.slice(0, 300) : '' }));
+    // une correction peut créer un doublon : on le retire
+    const apres = sansDoublons(questions);
+    if (apres.retirees.length) { questions = apres.gardees; verifs = verifs.filter((x) => questions.some((q) => q.id === x.id)); }
     const nb = (s: string) => verifs.filter((x) => x.statut === s).length;
-    return { instance: v.instance.nom, detail: `${nb('ok')} / ${nb('corrigee')} / ${nb('douteuse')}` };
+    return { instance: v.instance.nom, detail: `${nb('ok')} / ${nb('corrigee')} / ${nb('douteuse')}${apres.retirees.length ? ` · −${apres.retirees.length} doublon${apres.retirees.length > 1 ? 's' : ''}` : ''}` };
   });
 
   // 3) images : l'IA donne des mots de recherche, on prend la première photo trouvée sur Wikimedia Commons

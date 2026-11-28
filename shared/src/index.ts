@@ -4,3 +4,4 @@ export * from './evenements';
 export * from './pseudos';
 export * from './musiques';
 export * from './ia';
+export * from './doublons';

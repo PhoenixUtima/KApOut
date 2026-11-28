@@ -1,16 +1,16 @@
 // Génération de questions avec Gemini : plusieurs IA se partagent le travail (rédaction, vérification, images, sons, musiques).
 import { useEffect, useState } from 'react';
-import { DIFFICULTES, type Question, type TypeQuestion, type Difficulte, type RoleIA } from '@kapout/shared';
+import { DIFFICULTES, trouverDoublons, type Question, type TypeQuestion, type Difficulte, type RoleIA } from '@kapout/shared';
 import { api } from '../lib/api';
 import { T, erreur as texteErreur } from '../i18n';
 import { Modale } from '../composants/Modale';
 import { Icone } from '../composants/Icone';
 import { COULEUR_DIFFICULTE } from '../composants/Plateau';
 
-interface Props { ouverte: boolean; onFermer: () => void; onAjouter: (q: Question[]) => void; onParametres: () => void }
+interface Props { ouverte: boolean; onFermer: () => void; onAjouter: (q: Question[]) => void; onParametres: () => void; existantes: Question[] }
 const TYPES_IA: TypeQuestion[] = ['quiz', 'vraifaux', 'texte', 'curseur', 'puzzle'];
 
-export function ModaleIA({ ouverte, onFermer, onAjouter, onParametres }: Props) {
+export function ModaleIA({ ouverte, onFermer, onAjouter, onParametres, existantes }: Props) {
   const [aCle, setACle] = useState<boolean | null>(null);
   const [theme, setTheme] = useState('');
   const [niveaux, setNiveaux] = useState<Record<Difficulte, number>>({ facile: 3, moyen: 4, difficile: 1 });
@@ -34,16 +34,19 @@ export function ModaleIA({ ouverte, onFermer, onAjouter, onParametres }: Props) 
     const t = setInterval(() => setAvance((x) => x + 1), 9000);
     try {
       const r = await api<{ questions: Question[]; verifs: { id: string; statut: string; remarque: string }[]; etapes: typeof etapes }>('/ia/generer', {
-        corps: { theme, repartition: niveaux, types, public: pub, temps, ...opts }
+        corps: { theme, repartition: niveaux, types, public: pub, temps, ...opts, existantes: existantes.map((q) => q.texte).filter((t) => t.trim()) }
       });
       const v = Object.fromEntries((r.verifs || []).map((x) => [x.id, x]));
       setVerifs(v); setEtapes(r.etapes || []);
-      // les questions jugées douteuses par l'IA de vérification sont décochées
-      setResultat(r.questions); setGardees(new Set(r.questions.filter((q) => v[q.id]?.statut !== 'douteuse').map((q) => q.id)));
+      // les questions jugées douteuses, et les doublons qui auraient échappé au serveur, sont décochés
+      const dbl = trouverDoublons(r.questions, existantes);
+      setResultat(r.questions); setGardees(new Set(r.questions.filter((q, i) => v[q.id]?.statut !== 'douteuse' && !dbl.has(i)).map((q) => q.id)));
     } catch (e: any) { setErr(texteErreur(e?.message)); }
     finally { setOccupe(false); clearInterval(t); }
   }
   const fermer = () => { setResultat(null); setErr(''); onFermer(); };
+  // doublons de la liste affichée (entre elles ou avec le quiz)
+  const doublons = resultat ? trouverDoublons(resultat, existantes) : new Map<number, number | 'existante'>();
 
   return (
     <Modale ouverte={ouverte} onFermer={fermer} largeur={680} titre={T.ia.titre}>
@@ -66,7 +69,7 @@ export function ModaleIA({ ouverte, onFermer, onAjouter, onParametres }: Props) 
             </div>
           )}
           <div className="defile flex max-h-[50vh] flex-col gap-2 overflow-y-auto pr-1">
-            {resultat.map((q, i) => (
+            {resultat.map((q, i) => { const dbl = doublons.get(i); return (
               <label key={q.id} className={'flex cursor-pointer gap-3 rounded-lg border-2 p-3 ' + (gardees.has(q.id) ? 'border-k-violet bg-k-violet/5' : 'border-gray-200 opacity-60')}>
                 <input type="checkbox" checked={gardees.has(q.id)} onChange={() => setGardees((s) => { const n = new Set(s); n.has(q.id) ? n.delete(q.id) : n.add(q.id); return n; })} />
                 {q.media?.type === 'image' && <img src={'/' + q.media.src} alt="" className="h-16 w-24 shrink-0 object-cover" />}
@@ -77,6 +80,7 @@ export function ModaleIA({ ouverte, onFermer, onAjouter, onParametres }: Props) 
                     {verifs[q.id] && <span className={verifs[q.id].statut === 'douteuse' ? 'text-[#b0102a]' : verifs[q.id].statut === 'corrigee' ? 'text-[#7a5a00]' : 'text-[#26890c]'}>{T.ia.statut[verifs[q.id].statut]}</span>}
                     {q.musique && <span className="flex items-center gap-1"><Icone nom="musique" taille="0.9em" />{q.musique}</span>}
                     {q.son && <span className="flex items-center gap-1"><Icone nom="son" taille="0.9em" />{T.ia.bruitage}</span>}
+                    {dbl != null && <span className="bg-[#e21b3c] px-1.5 text-white">{dbl === 'existante' ? T.ia.doublonQuiz : T.ia.doublonDe(dbl + 1)}</span>}
                   </div>
                   {verifs[q.id]?.remarque && verifs[q.id].statut !== 'ok' && <div className="text-xs font-bold italic text-gray-500">{verifs[q.id].remarque}</div>}
                   <div className="font-black">{q.texte}</div>
@@ -88,7 +92,7 @@ export function ModaleIA({ ouverte, onFermer, onAjouter, onParametres }: Props) 
                   </div>
                 </div>
               </label>
-            ))}
+            ); })}
           </div>
           <div className="flex justify-between gap-2">
             <button className="btn btn-gris" onClick={() => setResultat(null)}>{T.commun.retour}</button>
