@@ -1,0 +1,167 @@
+{
+  "format": "kapout/quiz/1",
+  "id": "exemple-culture",
+  "titre": "Exemple — Culture générale",
+  "mode": "classique",
+  "couverture": null,
+  "cree": 1795824000000,
+  "modifie": 1795824000000,
+  "description": "Un quiz de démonstration avec les 8 types de cartes. Duplique-le pour t’entraîner !",
+  "questions": [
+    {
+      "id": "d1",
+      "type": "diapo",
+      "texte": "Bienvenue dans KApOut !",
+      "temps": 20,
+      "points": "aucun",
+      "media": null,
+      "description": "Sortez vos téléphones et rejoignez la partie avec le code PIN."
+    },
+    {
+      "id": "e1",
+      "type": "quiz",
+      "texte": "Quelle est la capitale de l’Australie ?",
+      "temps": 20,
+      "points": "standard",
+      "media": null,
+      "reponses": [
+        {
+          "texte": "Sydney",
+          "correcte": false
+        },
+        {
+          "texte": "Canberra",
+          "correcte": true
+        },
+        {
+          "texte": "Melbourne",
+          "correcte": false
+        },
+        {
+          "texte": "Perth",
+          "correcte": false
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "type": "vraifaux",
+      "texte": "La Grande Muraille de Chine est visible depuis la Lune à l’œil nu.",
+      "temps": 10,
+      "points": "standard",
+      "media": null,
+      "reponses": [
+        {
+          "texte": "Vrai",
+          "correcte": false
+        },
+        {
+          "texte": "Faux",
+          "correcte": true
+        }
+      ]
+    },
+    {
+      "id": "e3",
+      "type": "quiz",
+      "texte": "Lesquels de ces animaux sont des mammifères ?",
+      "temps": 30,
+      "points": "standard",
+      "media": null,
+      "multiple": true,
+      "reponses": [
+        {
+          "texte": "Dauphin",
+          "correcte": true
+        },
+        {
+          "texte": "Requin",
+          "correcte": false
+        },
+        {
+          "texte": "Chauve-souris",
+          "correcte": true
+        },
+        {
+          "texte": "Pingouin",
+          "correcte": false
+        }
+      ]
+    },
+    {
+      "id": "e4",
+      "type": "curseur",
+      "texte": "En quelle année l’homme a-t-il marché sur la Lune ?",
+      "temps": 20,
+      "points": "double",
+      "media": null,
+      "curseur": {
+        "min": 1950,
+        "max": 2000,
+        "pas": 1,
+        "unite": "",
+        "bonne": 1969,
+        "tolerance": 0
+      }
+    },
+    {
+      "id": "e5",
+      "type": "texte",
+      "texte": "Quel est le symbole chimique de l’or ?",
+      "temps": 20,
+      "points": "standard",
+      "media": null,
+      "acceptees": [
+        "Au"
+      ]
+    },
+    {
+      "id": "e6",
+      "type": "puzzle",
+      "texte": "Range ces planètes de la plus proche à la plus éloignée du Soleil",
+      "temps": 30,
+      "points": "standard",
+      "media": null,
+      "elements": [
+        "Mercure",
+        "Vénus",
+        "Terre",
+        "Mars"
+      ]
+    },
+    {
+      "id": "e7",
+      "type": "sondage",
+      "texte": "Tu préfères…",
+      "temps": 20,
+      "points": "aucun",
+      "media": null,
+      "reponses": [
+        {
+          "texte": "La mer",
+          "correcte": false
+        },
+        {
+          "texte": "La montagne",
+          "correcte": false
+        },
+        {
+          "texte": "La campagne",
+          "correcte": false
+        },
+        {
+          "texte": "La ville",
+          "correcte": false
+        }
+      ]
+    },
+    {
+      "id": "e8",
+      "type": "nuage",
+      "texte": "Un mot pour décrire ce quiz ?",
+      "temps": 20,
+      "points": "aucun",
+      "media": null
+    }
+  ]
+}

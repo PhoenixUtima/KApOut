@@ -1,0 +1,773 @@
+// KApOut — une partie en cours (machine à états), sans rien savoir du réseau.
+// lobby → annonce → (video) → reponses → resultats → classement → … → podium → fin
+// Mode plateau : lobby → plateau → annonce → … → resultats → plateau → … → podium
+// Le serveur fait autorité : temps de réponse mesuré ici (horloge serveur), une seule réponse par joueur et par question.
+import { randomBytes, randomInt } from 'crypto';
+import {
+  type Quiz, type Question, type Phase, type VueHote, type VueJoueur, type OptionsPartie, type LigneClassement,
+  type Statistiques, type Correction, type QuestionPublique, type ReponseJoueur, type Rapport, type EtatPlateau,
+  type Equipe, type PionPlateau,
+  pointsReponse, bonusSerie, comptePoints, estCorrecte, nettoyerReponse, questionJouable, problemesQuestion,
+  normaliserTexte, nettoyerPseudo, pseudoInjurieux, COULEURS_PIONS, MOTS_INTERDITS_DEFAUT
+} from '@kapout/shared';
+
+export const DUREE_ANNONCE = 5000;
+export const DUREE_AUTO = 6000;       // enchaînement automatique des résultats / classement
+export const MAX_JOUEURS = 500;
+
+interface ReponseEnregistree {
+  reponse: ReponseJoueur; tempsMs: number; correcte: boolean | null; points: number; bonus: number;
+}
+interface ResultatQuestion {
+  correcte: boolean | null; points: number; bonus: number; serie: number; repondu: boolean;
+}
+export interface Joueur {
+  id: string; token: string; pseudo: string; equipe: string | null; couleur: string;
+  score: number; serie: number; connecte: boolean;
+  reponses: Map<number, ReponseEnregistree>;   // clé = numéro de question posée (0, 1, 2…)
+  resultat: ResultatQuestion | null;            // résultat de la dernière question
+  bonnes: number; repondues: number;
+}
+
+export interface Notification { hote?: boolean; joueurs?: 'tous' | string[] }
+
+export interface DepsPartie {
+  notifier: (n: Notification) => void;
+  /** la partie est finie : enregistrer le rapport ; renvoie le nom du fichier */
+  enregistrerRapport?: (r: Rapport) => string | null;
+  motsInterdits?: () => string[];
+  filtreActif?: () => boolean;
+}
+
+export const OPTIONS_DEFAUT: OptionsPartie = { questionsAleatoires: false, enchainementAuto: false, musique: true };
+
+function melanger<T>(t: T[]): T[] {
+  const a = t.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+export class Partie {
+  readonly pin: string;
+  readonly quiz: Quiz;
+  readonly debut = Date.now();
+  options: OptionsPartie;
+  phase: Phase = 'lobby';
+  pause = false;
+  joueurs = new Map<string, Joueur>();
+  private tokens = new Map<string, string>();
+  private bannis = new Set<string>();
+
+  /** questions jouables (dans l'ordre de jeu) */
+  private questions: Question[];
+  /** numéro de la question posée (0, 1, 2…) — sert aussi de clé des réponses */
+  numero = -1;
+  question: Question | null = null;
+  private questionPublique: QuestionPublique | null = null;
+  private puzzleMelange: { texte: string; i: number }[] | undefined;
+  private debutReponses = 0;
+  finPhase: number | null = null;
+  dureePhase: number | null = null;
+  private restantPause: number | null = null;
+  private debutPause = 0;
+  private minuteur: ReturnType<typeof setTimeout> | null = null;
+  private stats: Statistiques | null = null;
+  private correction: Correction | null = null;
+  private rangsAvant = new Map<string, number>();
+  private rangsAvantEquipes = new Map<string, number>();
+  private gainsDerniere = new Map<string, number>();
+  private historique: { question: Question; numero: number; eligibles: string[] }[] = [];
+  rapport: string | null = null;
+  fin: number | null = null;
+  derniereActivite = Date.now();
+
+  /* plateau */
+  private positions = new Map<string, number>();
+  private actif: string | null = null;
+  private de = { valeur: null as number | null, lancement: 0 };
+  private posees = new Set<string>();
+  private dernierResultatPlateau: { pion: string; correcte: boolean | null } | null = null;
+  private eligibles: Set<string> | null = null;   // joueurs qui doivent répondre à la question en cours
+
+  constructor(pin: string, quiz: Quiz, private deps: DepsPartie, options?: Partial<OptionsPartie>) {
+    this.pin = pin;
+    this.quiz = quiz;
+    this.options = { ...OPTIONS_DEFAUT, ...(options || {}) };
+    let qs = quiz.questions.filter((q) => problemesQuestion(q).length === 0).map(questionJouable);
+    if (this.options.questionsAleatoires && quiz.mode === 'classique') qs = melanger(qs);
+    this.questions = qs;
+    if (this.estPlateau && quiz.plateau?.equipes.actif) for (const e of quiz.plateau.equipes.liste) this.positions.set(e.id, 0);
+  }
+
+  get estPlateau() { return this.quiz.mode === 'plateau' && !!this.quiz.plateau; }
+  get avecEquipes() { return this.estPlateau && !!this.quiz.plateau!.equipes.actif; }
+  get equipes(): Equipe[] { return this.avecEquipes ? this.quiz.plateau!.equipes.liste : []; }
+  get nbQuestions() { return this.questions.length; }
+
+  private changement(n: Notification = { hote: true, joueurs: 'tous' }) {
+    this.derniereActivite = Date.now();
+    this.deps.notifier(n);
+  }
+  private minuter(ms: number, fn: () => void) {
+    this.arreterMinuteur();
+    this.minuteur = setTimeout(() => { this.minuteur = null; fn(); }, ms);
+  }
+  private arreterMinuteur() { if (this.minuteur) { clearTimeout(this.minuteur); this.minuteur = null; } }
+  detruire() { this.arreterMinuteur(); }
+
+  /* ---------------- joueurs ---------------- */
+
+  verifierPseudo(brut: string): { ok: true; pseudo: string } | { ok: false; erreur: string } {
+    const pseudo = nettoyerPseudo(brut);
+    if (pseudo.replace(/\s/g, '').length < 2) return { ok: false, erreur: 'pseudoCourt' };
+    if ((this.deps.filtreActif?.() ?? true) && pseudoInjurieux(pseudo, this.deps.motsInterdits?.() ?? MOTS_INTERDITS_DEFAUT)) return { ok: false, erreur: 'pseudoRefuse' };
+    const n = normaliserTexte(pseudo);
+    for (const j of this.joueurs.values()) if (normaliserTexte(j.pseudo) === n) return { ok: false, erreur: 'pseudoPris' };
+    return { ok: true, pseudo };
+  }
+
+  rejoindre(pseudoBrut: string, equipe?: string | null): { ok: true; joueur: Joueur } | { ok: false; erreur: string } {
+    if (this.phase === 'podium' || this.phase === 'fin') return { ok: false, erreur: 'partieFinie' };
+    if (this.joueurs.size >= MAX_JOUEURS) return { ok: false, erreur: 'complet' };
+    const v = this.verifierPseudo(pseudoBrut);
+    if (!v.ok) return v;
+    const id = randomBytes(6).toString('hex');
+    const token = randomBytes(18).toString('base64url');
+    let eq: string | null = null;
+    if (this.avecEquipes) eq = this.equipes.some((e) => e.id === equipe) ? equipe! : this.equipeLaMoinsRemplie();
+    const j: Joueur = {
+      id, token, pseudo: v.pseudo, equipe: eq, couleur: COULEURS_PIONS[this.joueurs.size % COULEURS_PIONS.length],
+      score: 0, serie: 0, connecte: true, reponses: new Map(), resultat: null, bonnes: 0, repondues: 0
+    };
+    this.joueurs.set(id, j);
+    this.tokens.set(token, id);
+    if (this.estPlateau && !this.avecEquipes) this.positions.set(id, 0);
+    this.changement({ hote: true, joueurs: [id] });
+    return { ok: true, joueur: j };
+  }
+
+  private equipeLaMoinsRemplie(): string {
+    const n = new Map(this.equipes.map((e) => [e.id, 0]));
+    for (const j of this.joueurs.values()) if (j.equipe) n.set(j.equipe, (n.get(j.equipe) || 0) + 1);
+    return [...n.entries()].sort((a, b) => a[1] - b[1])[0][0];
+  }
+
+  reprendre(token: string): Joueur | null {
+    if (this.bannis.has(token)) return null;
+    const id = this.tokens.get(token);
+    const j = id ? this.joueurs.get(id) : undefined;
+    if (!j) return null;
+    j.connecte = true;
+    this.changement({ hote: true, joueurs: [j.id] });
+    return j;
+  }
+
+  deconnecte(id: string) {
+    const j = this.joueurs.get(id);
+    if (!j) return;
+    j.connecte = false;
+    this.changement({ hote: true, joueurs: [] });
+    if (this.phase === 'reponses') this.verifierToutLeMondeARepondu();
+  }
+
+  quitter(id: string) {
+    const j = this.joueurs.get(id);
+    if (!j) return;
+    if (this.phase === 'lobby') { this.joueurs.delete(id); this.tokens.delete(j.token); this.positions.delete(id); }
+    else j.connecte = false;
+    this.changement({ hote: true, joueurs: [] });
+  }
+
+  exclure(id: string): boolean {
+    const j = this.joueurs.get(id);
+    if (!j) return false;
+    this.joueurs.delete(id);
+    this.tokens.delete(j.token);
+    this.bannis.add(j.token);
+    this.positions.delete(id);
+    if (this.actif === id) this.actif = null;
+    this.changement({ hote: true, joueurs: 'tous' });
+    if (this.phase === 'reponses') this.verifierToutLeMondeARepondu();
+    return true;
+  }
+
+  changerEquipe(id: string, equipe: string) {
+    const j = this.joueurs.get(id);
+    if (!j || !this.equipes.some((e) => e.id === equipe)) return;
+    j.equipe = equipe;
+    this.changement({ hote: true, joueurs: [id] });
+  }
+
+  melangerEquipes() {
+    if (!this.avecEquipes) return;
+    const ids = this.equipes.map((e) => e.id);
+    melanger([...this.joueurs.values()]).forEach((j, i) => { j.equipe = ids[i % ids.length]; });
+    this.changement();
+  }
+
+  /* ---------------- déroulé ---------------- */
+
+  demarrer() {
+    if (this.phase !== 'lobby' || !this.questions.length) return;
+    if (this.estPlateau) {
+      this.phase = 'plateau';
+      this.actif = this.pions()[0]?.id ?? null;
+      this.finPhase = null;
+      this.changement();
+    } else this.poserQuestion(0);
+  }
+
+  /** pose la question this.questions[i] */
+  private poserQuestion(i: number, q?: Question) {
+    this.numero++;
+    this.question = q || this.questions[i];
+    this.stats = null; this.correction = null;
+    for (const j of this.joueurs.values()) j.resultat = null;
+    this.puzzleMelange = undefined;
+    if (this.question.type === 'puzzle') {
+      const el = (this.question.elements || []).map((texte, k) => ({ texte, i: k }));
+      let m = melanger(el);
+      for (let essai = 0; essai < 10 && m.every((x, k) => x.i === k); essai++) m = melanger(el);
+      this.puzzleMelange = m;
+    }
+    this.questionPublique = this.publique(this.question, this.estPlateau ? this.numero : i);
+    this.eligibles = this.calculerEligibles();
+    this.phase = 'annonce';
+    this.pause = false;
+    if (this.question.type === 'diapo') { this.finPhase = null; this.dureePhase = null; this.arreterMinuteur(); }
+    else {
+      this.finPhase = Date.now() + DUREE_ANNONCE; this.dureePhase = DUREE_ANNONCE;
+      this.minuter(DUREE_ANNONCE, () => this.apresAnnonce());
+    }
+    this.changement();
+  }
+
+  private calculerEligibles(): Set<string> | null {
+    if (!this.estPlateau || this.quiz.plateau!.quiRepond === 'tous' || !this.actif) return null;
+    if (this.avecEquipes) return new Set([...this.joueurs.values()].filter((j) => j.equipe === this.actif).map((j) => j.id));
+    return new Set([this.actif]);
+  }
+  private estEligible(id: string) { return !this.eligibles || this.eligibles.has(id); }
+
+  private apresAnnonce() {
+    const q = this.question!;
+    if (q.media?.type === 'youtube' && q.chronoApresVideo) {
+      this.phase = 'video';
+      // sécurité : si l'écran ne signale jamais la fin de la vidéo, on démarre quand même
+      const duree = q.media.fin ? Math.max(5, q.media.fin - (q.media.debut || 0)) : 600;
+      this.finPhase = null; this.dureePhase = null;
+      this.minuter((duree + 15) * 1000, () => this.ouvrirReponses());
+      this.changement();
+    } else this.ouvrirReponses();
+  }
+
+  videoFinie(numero: number) {
+    if (this.phase === 'video' && numero === this.numero) this.ouvrirReponses();
+  }
+
+  private ouvrirReponses() {
+    const q = this.question!;
+    this.phase = 'reponses';
+    this.debutReponses = Date.now();
+    this.dureePhase = q.temps * 1000;
+    this.finPhase = this.debutReponses + this.dureePhase;
+    this.minuter(this.dureePhase, () => this.terminerQuestion());
+    this.changement();
+    this.verifierToutLeMondeARepondu();
+  }
+
+  /** réponse d'un joueur. Renvoie un code d'erreur ou null. */
+  repondre(id: string, numero: number, brut: unknown): string | null {
+    const j = this.joueurs.get(id);
+    if (!j) return 'inconnu';
+    if (this.phase !== 'reponses' || this.pause) return 'tropTard';
+    if (numero !== this.numero) return 'tropTard';
+    if (!this.estEligible(id)) return 'pasTonTour';
+    if (j.reponses.has(this.numero)) return 'dejaRepondu';
+    const q = this.question!;
+    const r = nettoyerReponse(q, brut);
+    if (r == null) return 'reponseInvalide';
+    const tempsMs = Math.min(Math.max(Date.now() - this.debutReponses, 0), q.temps * 1000);
+    j.reponses.set(this.numero, { reponse: r, tempsMs, correcte: null, points: 0, bonus: 0 });
+    this.changement({ hote: true, joueurs: [id] });
+    this.verifierToutLeMondeARepondu();
+    return null;
+  }
+
+  private attendus(): Joueur[] {
+    return [...this.joueurs.values()].filter((j) => j.connecte && this.estEligible(j.id));
+  }
+  nbReponses(): number {
+    let n = 0;
+    for (const j of this.joueurs.values()) if (j.reponses.has(this.numero) && this.estEligible(j.id)) n++;
+    return n;
+  }
+  private verifierToutLeMondeARepondu() {
+    if (this.phase !== 'reponses' || this.pause) return;
+    const att = this.attendus();
+    if (att.length > 0 && att.every((j) => j.reponses.has(this.numero))) this.terminerQuestion();
+  }
+
+  /** fin du temps (ou tout le monde a répondu, ou « Passer ») : calcul des points */
+  private terminerQuestion() {
+    if (this.phase !== 'reponses') return;
+    this.arreterMinuteur();
+    const q = this.question!;
+    this.memoriserRangs();
+    const limite = q.temps * 1000;
+    const avecPoints = comptePoints(q);
+    const correcteType = estCorrecte(q, null) !== null; // le type a une bonne réponse
+    const eligibles: string[] = [];
+    this.gainsDerniere.clear();
+    for (const j of this.joueurs.values()) {
+      if (!this.estEligible(j.id)) { j.resultat = null; continue; }
+      eligibles.push(j.id);
+      const rep = j.reponses.get(this.numero);
+      if (rep) {
+        j.repondues++;
+        rep.correcte = estCorrecte(q, rep.reponse);
+        if (rep.correcte) j.bonnes++;
+        if (avecPoints) {
+          if (rep.correcte) {
+            j.serie++;
+            rep.points = pointsReponse(rep.tempsMs, limite, q.points);
+            rep.bonus = bonusSerie(j.serie);
+          } else j.serie = 0;
+        } else if (correcteType && q.points === 'aucun') {
+          // question sans points : la série ne bouge pas
+        }
+        j.score += rep.points + rep.bonus;
+        this.gainsDerniere.set(j.id, rep.points + rep.bonus);
+        j.resultat = { correcte: rep.correcte, points: rep.points, bonus: rep.bonus, serie: j.serie, repondu: true };
+      } else {
+        if (avecPoints) j.serie = 0;
+        j.resultat = { correcte: correcteType ? false : null, points: 0, bonus: 0, serie: j.serie, repondu: false };
+      }
+    }
+    this.historique.push({ question: q, numero: this.numero, eligibles });
+    this.stats = this.calculerStats(q);
+    this.correction = this.calculerCorrection(q);
+    if (this.estPlateau && this.actif) this.dernierResultatPlateau = { pion: this.actif, correcte: this.resultatDuPion(this.actif) };
+    this.phase = 'resultats';
+    this.finPhase = null; this.dureePhase = null;
+    if (this.options.enchainementAuto) this.minuter(DUREE_AUTO, () => this.suivant());
+    this.changement();
+  }
+
+  /** plateau : le pion a-t-il bien répondu ? (équipe : au moins la moitié des membres) */
+  private resultatDuPion(pion: string): boolean | null {
+    if (estCorrecte(this.question!, null) === null) return null;
+    const membres = this.avecEquipes ? [...this.joueurs.values()].filter((j) => j.equipe === pion) : [this.joueurs.get(pion)].filter(Boolean) as Joueur[];
+    if (!membres.length) return false;
+    const ok = membres.filter((j) => j.resultat?.correcte).length;
+    return ok * 2 >= membres.length && ok > 0;
+  }
+
+  private memoriserRangs() {
+    this.rangsAvant.clear();
+    for (const l of this.classement()) this.rangsAvant.set(l.id, l.rang);
+    this.rangsAvantEquipes.clear();
+    for (const l of this.classementEquipes()) this.rangsAvantEquipes.set(l.id, l.rang);
+  }
+
+  /** Bouton « Suivant » de l'animateur */
+  suivant() {
+    this.arreterMinuteur();
+    switch (this.phase) {
+      case 'lobby': return this.demarrer();
+      case 'annonce':
+        if (this.question?.type === 'diapo') return this.apresQuestion();
+        return this.passer();
+      case 'video': case 'reponses': return this.passer();
+      case 'resultats':
+        if (this.estPlateau) return this.retourPlateau();
+        if (this.estDerniere()) return this.allerPodium();
+        this.phase = 'classement'; this.finPhase = null;
+        if (this.options.enchainementAuto) this.minuter(DUREE_AUTO, () => this.suivant());
+        return this.changement();
+      case 'classement': return this.apresQuestion();
+      case 'plateau': return this.poserQuestionPlateau({});
+      case 'podium': return this.terminerPartie();
+      default: return;
+    }
+  }
+
+  private apresQuestion() {
+    if (this.estPlateau) return this.retourPlateau();
+    const i = this.numero + 1;
+    if (i >= this.questions.length) return this.allerPodium();
+    this.poserQuestion(i);
+  }
+
+  estDerniere() { return !this.estPlateau && this.numero >= this.questions.length - 1; }
+
+  /** Bouton « Passer » : annonce → réponses, vidéo → réponses, réponses → résultats */
+  passer() {
+    if (this.pause) this.mettreEnPause(false);
+    if (this.phase === 'annonce') {
+      if (this.question?.type === 'diapo') return this.apresQuestion();
+      this.arreterMinuteur(); return this.apresAnnonce();
+    }
+    if (this.phase === 'video') { this.arreterMinuteur(); return this.ouvrirReponses(); }
+    if (this.phase === 'reponses') return this.terminerQuestion();
+  }
+
+  mettreEnPause(v: boolean) {
+    if (v === this.pause) return;
+    if (v) {
+      if (!['annonce', 'reponses', 'resultats', 'classement'].includes(this.phase)) return;
+      this.pause = true;
+      this.debutPause = Date.now();
+      this.restantPause = this.minuteur && this.finPhase ? Math.max(0, this.finPhase - Date.now()) : null;
+      this.arreterMinuteur();
+      this.finPhase = null;
+    } else {
+      this.pause = false;
+      const duree = Date.now() - this.debutPause;
+      if (this.phase === 'reponses') this.debutReponses += duree; // la pause ne compte pas dans le temps de réponse
+      if (this.restantPause != null) {
+        const r = this.restantPause;
+        this.finPhase = Date.now() + r;
+        const phase = this.phase;
+        this.minuter(r, () => {
+          if (phase === 'annonce') this.apresAnnonce();
+          else if (phase === 'reponses') this.terminerQuestion();
+          else this.suivant();
+        });
+      } else if (this.options.enchainementAuto && (this.phase === 'resultats' || this.phase === 'classement')) {
+        this.minuter(DUREE_AUTO, () => this.suivant());
+      }
+      this.restantPause = null;
+    }
+    this.changement();
+    if (!v) this.verifierToutLeMondeARepondu();
+  }
+
+  changerOptions(o: Partial<OptionsPartie>) {
+    if (typeof o.enchainementAuto === 'boolean') this.options.enchainementAuto = o.enchainementAuto;
+    if (typeof o.musique === 'boolean') this.options.musique = o.musique;
+    if (typeof o.questionsAleatoires === 'boolean' && this.phase === 'lobby' && this.quiz.mode === 'classique') {
+      this.options.questionsAleatoires = o.questionsAleatoires;
+      const qs = this.quiz.questions.filter((q) => problemesQuestion(q).length === 0).map(questionJouable);
+      this.questions = o.questionsAleatoires ? melanger(qs) : qs;
+    }
+    this.changement({ hote: true });
+  }
+
+  /** « Terminer la partie » : podium tout de suite */
+  terminer() {
+    if (this.phase === 'lobby') return this.terminerPartie();
+    if (this.phase === 'podium' || this.phase === 'fin') return this.terminerPartie();
+    if (this.phase === 'reponses') this.terminerQuestion();
+    this.allerPodium();
+  }
+
+  private allerPodium() {
+    this.arreterMinuteur();
+    this.pause = false;
+    this.memoriserRangs();
+    this.phase = 'podium';
+    this.finPhase = null;
+    this.fin = Date.now();
+    if (!this.rapport && this.historique.length && this.deps.enregistrerRapport) {
+      try { this.rapport = this.deps.enregistrerRapport(this.creerRapport()); } catch (e) { console.error(e); }
+    }
+    this.changement();
+  }
+
+  private terminerPartie() {
+    this.arreterMinuteur();
+    this.phase = 'fin';
+    this.fin = this.fin || Date.now();
+    this.changement();
+  }
+
+  /* ---------------- plateau ---------------- */
+
+  pions(): PionPlateau[] {
+    if (!this.estPlateau) return [];
+    if (this.avecEquipes) {
+      return this.equipes.map((e) => {
+        const membres = [...this.joueurs.values()].filter((j) => j.equipe === e.id);
+        return { id: e.id, nom: e.nom, couleur: e.couleur, position: this.positions.get(e.id) || 0, score: this.scoreEquipe(e.id), membres: membres.length };
+      });
+    }
+    return [...this.joueurs.values()].map((j) => ({ id: j.id, nom: j.pseudo, couleur: j.couleur, position: this.positions.get(j.id) || 0, score: j.score }));
+  }
+
+  private scoreEquipe(id: string) {
+    const m = [...this.joueurs.values()].filter((j) => j.equipe === id);
+    return m.length ? Math.round(m.reduce((s, j) => s + j.score, 0) / m.length) : 0;
+  }
+
+  plateauActif(pion: string) {
+    if (this.phase !== 'plateau' && this.phase !== 'lobby') return;
+    if (!this.pions().some((p) => p.id === pion)) return;
+    this.actif = pion;
+    this.de.valeur = null;
+    this.changement();
+  }
+
+  plateauTourSuivant() {
+    if (this.phase !== 'plateau') return;
+    const ps = this.pions();
+    if (!ps.length) return;
+    const i = ps.findIndex((p) => p.id === this.actif);
+    this.actif = ps[(i + 1) % ps.length].id;
+    this.de.valeur = null;
+    this.dernierResultatPlateau = null;
+    this.changement();
+  }
+
+  plateauDe(): number | null {
+    if (this.phase !== 'plateau' || !this.quiz.plateau!.de.actif) return null;
+    this.de.valeur = randomInt(1, this.quiz.plateau!.de.faces + 1);
+    this.de.lancement = Date.now();
+    this.changement();
+    return this.de.valeur;
+  }
+
+  plateauDeplacer(pion: string, position: number) {
+    if (!this.estPlateau || !['plateau', 'resultats', 'lobby'].includes(this.phase)) return;
+    if (!this.pions().some((p) => p.id === pion)) return;
+    const n = this.quiz.plateau!.cases.length;
+    this.positions.set(pion, Math.max(0, Math.min(n - 1, Math.round(position))));
+    this.changement();
+  }
+
+  poserQuestionPlateau(p: { questionId?: string | null }) {
+    if (this.phase !== 'plateau' || !this.questions.length) return;
+    let q: Question | undefined;
+    if (p.questionId) q = this.questions.find((x) => x.id === p.questionId);
+    if (!q && this.actif) {
+      const c = this.quiz.plateau!.cases[this.positions.get(this.actif) || 0];
+      if (c?.questionId) q = this.questions.find((x) => x.id === c.questionId);
+    }
+    if (!q) {
+      const libres = this.questions.filter((x) => !this.posees.has(x.id) && x.type !== 'diapo');
+      const choix = libres.length ? libres : this.questions.filter((x) => x.type !== 'diapo');
+      q = (choix.length ? choix : this.questions)[randomInt((choix.length ? choix : this.questions).length)];
+    }
+    this.posees.add(q.id);
+    this.dernierResultatPlateau = null;
+    this.poserQuestion(0, q);
+  }
+
+  private retourPlateau() {
+    this.phase = 'plateau';
+    this.finPhase = null;
+    this.eligibles = null;
+    this.de.valeur = null;
+    this.changement();
+  }
+
+  private etatPlateau(): EtatPlateau | null {
+    if (!this.estPlateau) return null;
+    const pl = this.quiz.plateau!;
+    return {
+      colonnes: pl.colonnes,
+      cases: pl.cases.map((c) => ({ type: c.type, effet: c.effet, libelle: c.libelle, aQuestion: !!c.questionId })),
+      pions: this.pions(), actif: this.actif,
+      de: { actif: pl.de.actif, faces: pl.de.faces, valeur: this.de.valeur, lancement: this.de.lancement },
+      quiRepond: pl.quiRepond, equipes: this.avecEquipes,
+      dernierResultat: this.dernierResultatPlateau
+    };
+  }
+
+  /* ---------------- calculs pour l'affichage ---------------- */
+
+  private publique(q: Question, index: number): QuestionPublique {
+    const p: QuestionPublique = {
+      index, total: this.estPlateau ? 0 : this.questions.length,
+      type: q.type, texte: q.texte, description: q.description, media: q.media || null,
+      temps: q.temps, points: q.points, chronoApresVideo: !!q.chronoApresVideo && q.media?.type === 'youtube'
+    };
+    if (q.reponses) p.reponses = q.reponses.map((r) => r.texte);
+    if (q.type === 'quiz' && q.multiple) { p.multiple = true; p.nbAttendu = (q.reponses || []).filter((r) => r.correcte).length; }
+    if (q.curseur) p.curseur = { min: q.curseur.min, max: q.curseur.max, pas: q.curseur.pas, unite: q.curseur.unite };
+    if (this.puzzleMelange) p.elements = this.puzzleMelange;
+    return p;
+  }
+
+  private calculerCorrection(q: Question): Correction | null {
+    switch (q.type) {
+      case 'quiz': case 'vraifaux': return { bonnes: (q.reponses || []).map((r, i) => (r.correcte ? i : -1)).filter((i) => i >= 0) };
+      case 'texte': return { acceptees: q.acceptees };
+      case 'curseur': return { bonne: q.curseur!.bonne, tolerance: q.curseur!.tolerance };
+      case 'puzzle': return { ordre: q.elements };
+      default: return null;
+    }
+  }
+
+  private calculerStats(q: Question): Statistiques {
+    const reps = [...this.joueurs.values()].map((j) => j.reponses.get(this.numero)).filter(Boolean) as ReponseEnregistree[];
+    const s: Statistiques = { nbReponses: reps.length, nbCorrectes: reps.filter((r) => r.correcte).length };
+    if (q.type === 'quiz' || q.type === 'vraifaux' || q.type === 'sondage') {
+      s.repartition = (q.reponses || []).map(() => 0);
+      for (const r of reps) for (const i of r.reponse as number[]) s.repartition[i]++;
+    } else if (q.type === 'texte' || q.type === 'nuage') {
+      const g = new Map<string, { texte: string; n: number; correcte: boolean; formes: Map<string, number> }>();
+      for (const r of reps) {
+        const brut = String(r.reponse).trim();
+        const k = normaliserTexte(brut) || brut.toLowerCase();
+        const e = g.get(k) || { texte: brut, n: 0, correcte: !!r.correcte, formes: new Map() };
+        e.n++;
+        e.formes.set(brut, (e.formes.get(brut) || 0) + 1);
+        g.set(k, e);
+      }
+      s.textes = [...g.values()].map((e) => ({
+        texte: [...e.formes.entries()].sort((a, b) => b[1] - a[1])[0][0], n: e.n, correcte: e.correcte
+      })).sort((a, b) => b.n - a.n).slice(0, 60);
+    } else if (q.type === 'curseur') {
+      const m = new Map<number, number>();
+      for (const r of reps) m.set(r.reponse as number, (m.get(r.reponse as number) || 0) + 1);
+      s.valeurs = [...m.entries()].map(([v, n]) => ({ v, n })).sort((a, b) => a.v - b.v);
+    } else if (q.type === 'puzzle') s.puzzleOk = s.nbCorrectes;
+    return s;
+  }
+
+  classement(): LigneClassement[] {
+    const t = [...this.joueurs.values()].sort((a, b) => b.score - a.score || a.pseudo.localeCompare(b.pseudo));
+    let rang = 0, dernier = NaN;
+    return t.map((j, i) => {
+      if (j.score !== dernier) { rang = i + 1; dernier = j.score; }
+      return {
+        id: j.id, nom: j.pseudo, score: j.score, rang, couleur: j.couleur, serie: j.serie,
+        ancienRang: this.rangsAvant.get(j.id), gain: this.gainsDerniere.get(j.id) || 0
+      };
+    });
+  }
+
+  classementEquipes(): LigneClassement[] {
+    if (!this.avecEquipes) return [];
+    // plateau : d'abord la position sur le plateau, puis le score
+    const t = this.pions().sort((a, b) => b.position - a.position || b.score - a.score);
+    let rang = 0, cle = '';
+    return t.map((p, i) => {
+      const c = p.position + ':' + p.score;
+      if (c !== cle) { rang = i + 1; cle = c; }
+      return { id: p.id, nom: p.nom, score: p.score, rang, couleur: p.couleur, ancienRang: this.rangsAvantEquipes.get(p.id) };
+    });
+  }
+
+  /** podium plateau sans équipes : position d'abord, score ensuite */
+  private classementPodium(): LigneClassement[] {
+    if (!this.estPlateau || this.avecEquipes) return this.classement();
+    const c = this.classement();
+    const pos = (id: string) => this.positions.get(id) || 0;
+    c.sort((a, b) => pos(b.id) - pos(a.id) || b.score - a.score);
+    let rang = 0, cle = '';
+    c.forEach((l, i) => { const k = pos(l.id) + ':' + l.score; if (k !== cle) { rang = i + 1; cle = k; } l.rang = rang; });
+    return c;
+  }
+
+  vueHote(urlJoueur?: string): VueHote {
+    const enCours = this.phase === 'reponses' || this.phase === 'video' || this.phase === 'annonce';
+    const montreClassement = this.phase === 'classement' || this.phase === 'podium' || this.phase === 'fin' || this.phase === 'plateau' || this.phase === 'resultats';
+    const cl = this.phase === 'podium' || this.phase === 'fin' ? this.classementPodium() : this.classement();
+    return {
+      pin: this.pin, quizId: this.quiz.id, titre: this.quiz.titre, mode: this.quiz.mode,
+      phase: this.phase, pause: this.pause, maintenant: Date.now(),
+      finPhase: this.finPhase, dureePhase: this.dureePhase, restantPause: this.restantPause,
+      joueurs: [...this.joueurs.values()].map((j) => ({
+        id: j.id, pseudo: j.pseudo, connecte: j.connecte, equipe: j.equipe,
+        a_repondu: enCours ? j.reponses.has(this.numero) : undefined
+      })),
+      nbConnectes: [...this.joueurs.values()].filter((j) => j.connecte).length,
+      question: this.phase === 'lobby' || this.phase === 'plateau' || this.phase === 'podium' || this.phase === 'fin' ? null : this.questionPublique,
+      nbReponses: this.nbReponses(),
+      correction: this.phase === 'resultats' ? this.correction : null,
+      stats: this.phase === 'resultats' ? this.stats : null,
+      classement: montreClassement ? (this.phase === 'podium' || this.phase === 'fin' ? cl : cl.slice(0, this.phase === 'plateau' ? 8 : 5)) : undefined,
+      classementEquipes: this.avecEquipes ? this.classementEquipes() : undefined,
+      plateau: this.etatPlateau(),
+      options: this.options,
+      equipes: this.avecEquipes ? this.equipes : null,
+      derniereQuestion: this.estDerniere(),
+      urlJoueur,
+      rapport: this.rapport
+    };
+  }
+
+  vueJoueur(id: string): VueJoueur | null {
+    const j = this.joueurs.get(id);
+    if (!j) return null;
+    const cl = this.phase === 'podium' || this.phase === 'fin' ? this.classementPodium() : this.classement();
+    const moi = cl.findIndex((l) => l.id === id);
+    const ligne = cl[moi];
+    const q = this.questionPublique;
+    const eq = j.equipe ? this.equipes.find((e) => e.id === j.equipe) : null;
+    const v: VueJoueur = {
+      pin: this.pin, pseudo: j.pseudo, phase: this.phase, pause: this.pause,
+      maintenant: Date.now(), finPhase: this.finPhase,
+      equipe: eq ? { nom: eq.nom, couleur: eq.couleur } : null,
+      score: j.score, rang: ligne?.rang ?? 0, nbJoueurs: this.joueurs.size,
+      aRepondu: j.reponses.has(this.numero),
+      question: null, resultat: null
+    };
+    if (q && ['annonce', 'video', 'reponses', 'resultats', 'classement'].includes(this.phase)) {
+      const eligible = this.estEligible(id);
+      const pionActif = this.pions().find((p) => p.id === this.actif);
+      v.question = {
+        index: q.index, total: q.total, type: q.type,
+        nbChoix: q.reponses?.length, multiple: q.multiple, nbAttendu: q.nbAttendu,
+        curseur: q.curseur, elements: q.elements,
+        peutRepondre: eligible && this.phase === 'reponses',
+        pourQui: !eligible ? pionActif?.nom : undefined
+      };
+    }
+    if ((this.phase === 'resultats' || this.phase === 'classement' || this.phase === 'plateau') && j.resultat) {
+      const devant = moi > 0 ? cl.slice(0, moi).reverse().find((l) => l.score > j.score) : undefined;
+      v.resultat = { ...j.resultat, ecartAvecSuivant: devant ? devant.score - j.score : null, rangSuivant: devant ? devant.rang : null };
+    }
+    if (this.estPlateau) {
+      const monPion = this.avecEquipes ? j.equipe : j.id;
+      const pa = this.pions().find((p) => p.id === this.actif);
+      v.plateau = {
+        position: monPion ? this.positions.get(monPion) || 0 : 0,
+        nbCases: this.quiz.plateau!.cases.length,
+        actif: !!monPion && monPion === this.actif, nomActif: pa?.nom
+      };
+    }
+    return v;
+  }
+
+  /* ---------------- rapport ---------------- */
+
+  creerRapport(): Rapport {
+    const cl = this.classementPodium();
+    const rangDe = new Map(cl.map((l) => [l.id, l.rang]));
+    const nomEquipe = (id: string | null) => (id ? this.equipes.find((e) => e.id === id)?.nom : undefined);
+    return {
+      format: 'kapout/rapport/1',
+      quizId: this.quiz.id, quizTitre: this.quiz.titre, mode: this.quiz.mode,
+      debut: this.debut, fin: this.fin || Date.now(), pin: this.pin,
+      joueurs: [...this.joueurs.values()].map((j) => ({
+        pseudo: j.pseudo, equipe: nomEquipe(j.equipe), score: j.score, rang: rangDe.get(j.id) || 0, bonnes: j.bonnes, repondues: j.repondues
+      })).sort((a, b) => a.rang - b.rang),
+      questions: this.historique.map((h, k) => {
+        const reps = h.eligibles.map((id) => ({ j: this.joueurs.get(id), r: this.joueurs.get(id)?.reponses.get(h.numero) })).filter((x) => x.j);
+        const avecBonne = estCorrecte(h.question, null) !== null;
+        const nbRep = reps.filter((x) => x.r).length;
+        const nbOk = reps.filter((x) => x.r?.correcte).length;
+        return {
+          index: k + 1, type: h.question.type, texte: h.question.texte, pointsMode: h.question.points,
+          nbReponses: nbRep, nbCorrectes: nbOk,
+          tauxReussite: avecBonne && reps.length ? Math.round((nbOk / reps.length) * 100) : null,
+          reponses: reps.map((x) => ({
+            joueur: x.j!.pseudo, reponse: x.r ? this.texteReponse(h.question, x.r.reponse) : null,
+            correcte: x.r ? x.r.correcte : avecBonne ? false : null, points: x.r ? x.r.points + x.r.bonus : 0, tempsMs: x.r ? x.r.tempsMs : null
+          }))
+        };
+      }),
+      equipes: this.avecEquipes ? this.pions().map((p) => ({ nom: p.nom, score: p.score, position: p.position })) : undefined
+    };
+  }
+
+  private texteReponse(q: Question, r: ReponseJoueur): string {
+    if (q.type === 'quiz' || q.type === 'vraifaux' || q.type === 'sondage') return (r as number[]).map((i) => q.reponses?.[i]?.texte ?? '?').join(' + ');
+    if (q.type === 'puzzle') return (r as number[]).map((i) => q.elements?.[i] ?? '?').join(' > ');
+    if (q.type === 'curseur') return String(r) + (q.curseur?.unite ? ' ' + q.curseur.unite : '');
+    return String(r);
+  }
+}

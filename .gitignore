@@ -1,0 +1,12 @@
+node_modules/
+build/
+app/dist/
+app/client/
+app/exemples/
+app/icone.ico
+client/dist/
+Donnees/
+parametres.json
+programme/
+*.log
+.DS_Store

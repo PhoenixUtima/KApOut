@@ -1,0 +1,23 @@
+# KApOut — notes pour Claude
+
+Quiz temps réel façon « jeu télé » (nom, logo et musiques originaux : ne jamais utiliser le nom, le logo ou les musiques de Kahoot). Interface et code en **français** (noms de variables compris). Tous les textes visibles sont dans `client/src/i18n/fr.ts` : n'écris pas de texte en dur dans les composants.
+
+## Architecture
+- Monorepo npm workspaces : `shared/` (TS pur, importé par app et client via `@kapout/shared`), `app/` (Electron + serveur), `client/` (React 19, Vite, Tailwind 4 `@theme`, framer-motion).
+- `app/src/main.ts` compile avec esbuild (`scripts/build-app.mjs`) en un seul `app/dist/main.js`. Seul `sharp` reste externe (module natif).
+- Le serveur fait autorité : `app/src/server/partie.ts` (machine à états `lobby → annonce → (video) → reponses → resultats → classement → … → podium → fin`, plus `plateau`). Chaque client reçoit une **vue** complète (`VueHote` / `VueJoueur`, dans `shared/src/evenements.ts`). Le temps de réponse est mesuré par le serveur. Les bonnes réponses ne sont jamais envoyées aux téléphones avant la phase `resultats`.
+- Accès animateur : une clé aléatoire par lancement (`?cle=` puis en-tête `X-Kapout-Cle` et `auth.cle` du socket). Les requêtes qui arrivent par le tunnel Cloudflare (en-têtes `cf-*`) sont refusées côté animateur.
+- Dossier de base (`dossierBase()` dans main.ts) : racine du dépôt (sources), dossier de l'exe portable, parent de `programme\`, sinon `Documents\KApOut`.
+- Sons générés en WebAudio (`client/src/lib/sons.ts`), pas de fichiers audio.
+
+## Règles de score (tests dans `tests/regles.test.ts`)
+`round(1000 × (1 − (t/limite)/2))`, ×2 en double points, bonus de série +100 par bonne réponse d'affilée (max +500). Choix multiple : il faut exactement l'ensemble juste.
+
+## Vérifier un changement
+- `npm test` (unitaires), `npm run typecheck`, `npm run build:app && npm run test:e2e` (vrai serveur + 40 joueurs simulés, modes classique et plateau).
+- `npm run dist` puis tester `build/KApOut/programme/KApOut.exe`. Pour une copie de test, mettre `"raccourcis": true, "pareFeu": true` dans son `parametres.json` (sinon elle recrée les raccourcis de l'utilisateur et demande le pare-feu).
+- Pour arrêter une copie de test : par PID, jamais par nom d'image (l'utilisateur peut avoir KApOut ouvert).
+
+## Conventions
+- Pas de compte ni de base de données : fichiers JSON dans `Donnees/` (écriture atomique).
+- Ne pas `git push` sans demander. Version installée de l'utilisateur : `C:\Users\sagot\Documents\0KApOut\KApOut\` (vérifier ses données avant de remplacer `programme\`).

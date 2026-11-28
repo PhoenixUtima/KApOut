@@ -1,0 +1,120 @@
+// KApOut — format des données (quiz, questions, plateau)
+// Un quiz = un fichier Donnees/Quiz/<nom>.quiz.json (format "kapout/quiz/1").
+
+export const FORMAT_QUIZ = 'kapout/quiz/1';
+
+export type TypeQuestion =
+  | 'quiz'      // 2 à 4 réponses, une ou plusieurs bonnes
+  | 'vraifaux'  // Vrai / Faux
+  | 'texte'     // réponse à taper
+  | 'curseur'   // valeur numérique
+  | 'puzzle'    // remettre dans l'ordre
+  | 'sondage'   // pas de points
+  | 'nuage'     // nuage de mots
+  | 'diapo';    // diapositive sans réponse
+
+export const TYPES_QUESTION: TypeQuestion[] = ['quiz', 'vraifaux', 'texte', 'curseur', 'puzzle', 'sondage', 'nuage', 'diapo'];
+
+export const TEMPS_POSSIBLES = [5, 10, 20, 30, 60, 90, 120, 240] as const;
+
+export type Points = 'standard' | 'double' | 'aucun';
+
+/** Image : chemin relatif "medias/xxx.webp" (fichier de Donnees/Medias) ou URL http(s). */
+export interface MediaImage { type: 'image'; src: string }
+/** Vidéo YouTube : identifiant + début/fin en secondes. */
+export interface MediaYoutube { type: 'youtube'; id: string; debut?: number; fin?: number }
+export type Media = MediaImage | MediaYoutube;
+
+export interface Reponse { texte: string; correcte: boolean }
+
+export interface ReglageCurseur {
+  min: number; max: number; pas: number; unite: string;
+  bonne: number; tolerance: number;
+}
+
+export interface Question {
+  id: string;
+  type: TypeQuestion;
+  texte: string;              // question (ou titre pour une diapositive)
+  description?: string;       // texte de la diapositive
+  media?: Media | null;
+  temps: number;              // secondes
+  points: Points;
+  /** vidéo YouTube : le chrono démarre après la vidéo (true) ou pendant (false) */
+  chronoApresVideo?: boolean;
+  reponses?: Reponse[];       // quiz, vraifaux, sondage
+  multiple?: boolean;         // quiz : réponses multiples
+  acceptees?: string[];       // texte
+  curseur?: ReglageCurseur;   // curseur
+  elements?: string[];        // puzzle : dans le BON ordre (3 ou 4)
+}
+
+/* ---------------- mode jeu de plateau ---------------- */
+
+export type TypeCase = 'depart' | 'question' | 'bonus' | 'malus' | 'vide' | 'arrivee';
+
+export interface CasePlateau {
+  type: TypeCase;
+  /** question attachée (id) ; vide = question au hasard parmi celles pas encore posées */
+  questionId?: string | null;
+  /** bonus / malus : nombre de cases à avancer (+) ou reculer (-) */
+  effet?: number;
+  libelle?: string;
+}
+
+export interface Equipe { id: string; nom: string; couleur: string }
+
+export interface ReglagePlateau {
+  colonnes: number;            // largeur de la grille (le chemin serpente)
+  cases: CasePlateau[];        // la taille du plateau = cases.length
+  equipes: { actif: boolean; liste: Equipe[] };
+  de: { actif: boolean; faces: number };
+  /** qui répond à la question d'une case : le pion dont c'est le tour, ou tout le monde */
+  quiRepond: 'actif' | 'tous';
+}
+
+export type ModeJeu = 'classique' | 'plateau';
+
+export interface Quiz {
+  format: typeof FORMAT_QUIZ;
+  id: string;
+  titre: string;
+  description: string;
+  couverture?: string | null;  // image (même règle que MediaImage.src)
+  mode: ModeJeu;
+  questions: Question[];
+  plateau?: ReglagePlateau;
+  cree: number;
+  modifie: number;
+}
+
+/** Résumé pour la liste du tableau de bord */
+export interface QuizResume {
+  id: string; fichier: string; titre: string; description: string;
+  couverture?: string | null; mode: ModeJeu; nbQuestions: number; modifie: number;
+}
+
+/* ---------------- rapports ---------------- */
+
+export interface RapportReponse {
+  joueur: string; reponse: unknown; correcte: boolean | null; points: number; tempsMs: number | null;
+}
+export interface RapportQuestion {
+  index: number; type: TypeQuestion; texte: string; pointsMode: Points;
+  nbReponses: number; nbCorrectes: number; tauxReussite: number | null;
+  reponses: RapportReponse[];
+}
+export interface RapportJoueur {
+  pseudo: string; equipe?: string; score: number; rang: number; bonnes: number; repondues: number;
+}
+export interface Rapport {
+  format: 'kapout/rapport/1';
+  quizId: string; quizTitre: string; mode: ModeJeu;
+  debut: number; fin: number; pin: string;
+  joueurs: RapportJoueur[];
+  questions: RapportQuestion[];
+  equipes?: { nom: string; score: number; position?: number }[];
+}
+export interface RapportResume {
+  fichier: string; quizTitre: string; debut: number; nbJoueurs: number; nbQuestions: number; mode: ModeJeu;
+}

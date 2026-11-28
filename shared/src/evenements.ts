@@ -1,0 +1,161 @@
+// KApOut — événements Socket.IO (liste typée, partagée entre serveur et interfaces).
+// Principe : le serveur fait autorité. Il envoie à chacun une « vue » complète de ce qu'il doit afficher
+// (événement `etat`), recalculée à chaque changement. Une reconnexion = on renvoie la vue, rien d'autre.
+import type { Media, ModeJeu, Points, TypeQuestion, TypeCase, Equipe } from './types';
+import type { ReponseJoueur } from './regles';
+
+export type Phase =
+  | 'lobby'       // salle d'attente (PIN + QR code)
+  | 'plateau'     // jeu de plateau : le modérateur déplace les pions
+  | 'annonce'     // la question seule (~5 s)
+  | 'video'       // la vidéo passe, le chrono démarrera après
+  | 'reponses'    // chrono en cours, les joueurs répondent
+  | 'resultats'   // répartition des réponses + bonne réponse
+  | 'classement'  // top 5
+  | 'podium'      // fin : 3e, 2e, 1er
+  | 'fin';        // partie terminée (rapport enregistré)
+
+/** Question telle que l'écran projeté la montre (sans les bonnes réponses tant que ce n'est pas fini). */
+export interface QuestionPublique {
+  index: number; total: number;
+  type: TypeQuestion; texte: string; description?: string; media?: Media | null;
+  temps: number; points: Points; chronoApresVideo: boolean;
+  reponses?: string[];           // quiz, vraifaux, sondage
+  multiple?: boolean;
+  curseur?: { min: number; max: number; pas: number; unite: string };
+  elements?: { texte: string; i: number }[]; // puzzle : ordre mélangé (i = indice d'origine)
+  nbAttendu?: number;            // nombre de réponses attendues (bonnes réponses multiples)
+}
+
+/** Ce qu'on révèle aux résultats */
+export interface Correction {
+  bonnes?: number[];             // indices corrects (quiz / vraifaux)
+  acceptees?: string[];          // texte
+  bonne?: number; tolerance?: number; // curseur
+  ordre?: string[];              // puzzle (bon ordre)
+}
+
+export interface Statistiques {
+  nbReponses: number; nbCorrectes: number;
+  repartition?: number[];                       // par réponse (quiz, vraifaux, sondage)
+  textes?: { texte: string; n: number; correcte: boolean }[]; // texte, nuage (regroupés)
+  valeurs?: { v: number; n: number }[];         // curseur
+  puzzleOk?: number;
+}
+
+export interface LigneClassement {
+  id: string; nom: string; score: number; rang: number; couleur?: string;
+  ancienRang?: number; gain?: number; serie?: number;
+}
+
+export interface JoueurLobby { id: string; pseudo: string; connecte: boolean; equipe?: string | null; a_repondu?: boolean }
+
+export interface PionPlateau { id: string; nom: string; couleur: string; position: number; score: number; membres?: number }
+
+export interface EtatPlateau {
+  colonnes: number;
+  cases: { type: TypeCase; effet?: number; libelle?: string; aQuestion: boolean }[];
+  pions: PionPlateau[];
+  actif: string | null;          // pion dont c'est le tour
+  de: { actif: boolean; faces: number; valeur: number | null; lancement: number };
+  quiRepond: 'actif' | 'tous';
+  equipes: boolean;
+  dernierResultat?: { pion: string; correcte: boolean | null } | null;
+}
+
+export interface OptionsPartie {
+  questionsAleatoires: boolean;
+  enchainementAuto: boolean;     // résultats / classement passent tout seuls après quelques secondes
+  musique: boolean;
+}
+
+/** Vue de l'animateur (fenêtre de l'appli et écran projeté) */
+export interface VueHote {
+  pin: string; quizId: string; titre: string; mode: ModeJeu;
+  phase: Phase; pause: boolean;
+  maintenant: number;            // horloge serveur (pour corriger le décalage)
+  finPhase: number | null;       // fin du chrono (horloge serveur), null = pas de chrono / en pause
+  dureePhase: number | null;     // ms
+  restantPause?: number | null;
+  joueurs: JoueurLobby[];
+  nbConnectes: number;
+  question?: QuestionPublique | null;
+  nbReponses: number;
+  correction?: Correction | null;
+  stats?: Statistiques | null;
+  classement?: LigneClassement[];  // top (5 en cours, tout pour le podium)
+  classementEquipes?: LigneClassement[];
+  plateau?: EtatPlateau | null;
+  options: OptionsPartie;
+  equipes?: Equipe[] | null;
+  derniereQuestion: boolean;
+  urlJoueur?: string;
+  rapport?: string | null;       // fichier du rapport une fois la partie finie
+}
+
+/** Vue d'un joueur (téléphone) : uniquement ce dont il a besoin. */
+export interface VueJoueur {
+  pin: string; pseudo: string; phase: Phase; pause: boolean;
+  maintenant: number; finPhase: number | null;
+  equipe?: { nom: string; couleur: string } | null;
+  score: number; rang: number; nbJoueurs: number;
+  question?: {
+    index: number; total: number; type: TypeQuestion;
+    nbChoix?: number; multiple?: boolean; nbAttendu?: number;
+    curseur?: { min: number; max: number; pas: number; unite: string };
+    elements?: { texte: string; i: number }[];
+    peutRepondre: boolean;          // false = ce n'est pas son tour (plateau) / vidéo en cours
+    pourQui?: string;               // plateau : nom du pion qui répond
+  } | null;
+  aRepondu: boolean;
+  resultat?: {
+    correcte: boolean | null; points: number; bonus: number; serie: number;
+    repondu: boolean; ecartAvecSuivant?: number | null; rangSuivant?: number | null;
+  } | null;
+  plateau?: { position: number; nbCases: number; actif: boolean; nomActif?: string } | null;
+  exclu?: boolean;
+}
+
+export type Ack<T = {}> = (r: ({ ok: true } & T) | { ok: false; erreur: string }) => void;
+
+export interface ServeurVersClient {
+  'hote:etat': (v: VueHote) => void;
+  'joueur:etat': (v: VueJoueur) => void;
+  'joueur:exclu': () => void;
+  'hote:joueurArrive': (p: { pseudo: string }) => void;
+  'hote:de': (p: { valeur: number; faces: number }) => void;
+  'partie:fermee': () => void;
+}
+
+export interface CreerPartie { quizId: string; options?: Partial<OptionsPartie> }
+
+export interface ClientVersServeur {
+  /* joueur */
+  'joueur:verifierPin': (pin: string, ack: Ack<{ equipes: Equipe[] | null; titre: string }>) => void;
+  'joueur:rejoindre': (p: { pin: string; pseudo: string; equipe?: string | null }, ack: Ack<{ token: string }>) => void;
+  'joueur:reprendre': (p: { pin: string; token: string }, ack: Ack) => void;
+  'joueur:repondre': (p: { index: number; reponse: ReponseJoueur }, ack: Ack) => void;
+  'joueur:quitter': () => void;
+  /* animateur (clé de l'appli obligatoire à la connexion) */
+  'hote:creer': (p: CreerPartie, ack: Ack<{ pin: string }>) => void;
+  'hote:suivre': (pin: string | null, ack: Ack<{ pin: string }>) => void;
+  'hote:demarrer': () => void;
+  'hote:suivant': () => void;
+  'hote:passer': () => void;
+  'hote:pause': (v: boolean) => void;
+  'hote:exclure': (joueurId: string) => void;
+  'hote:terminer': () => void;
+  'hote:fermer': () => void;
+  'hote:videoFinie': (index: number) => void;
+  'hote:options': (o: Partial<OptionsPartie>) => void;
+  'hote:changerEquipe': (p: { joueurId: string; equipe: string }) => void;
+  'hote:melangerEquipes': () => void;
+  /* plateau */
+  'hote:plateauActif': (pionId: string) => void;
+  'hote:plateauTourSuivant': () => void;
+  'hote:plateauDe': () => void;
+  'hote:plateauDeplacer': (p: { pionId: string; position: number }) => void;
+  'hote:plateauQuestion': (p: { questionId?: string | null }) => void;
+}
+
+export interface DonneesSocket { role?: 'hote' | 'joueur'; pin?: string; joueurId?: string }

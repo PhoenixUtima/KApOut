@@ -1,0 +1,82 @@
+@import "tailwindcss";
+@import "@fontsource/montserrat/500.css";
+@import "@fontsource/montserrat/700.css";
+@import "@fontsource/montserrat/800.css";
+@import "@fontsource/montserrat/900.css";
+
+@theme {
+  --font-sans: "Montserrat", "Nunito", system-ui, sans-serif;
+  --color-k-violet: #46178f;
+  --color-k-violet-clair: #6a2cc7;
+  --color-k-fond: #1e0b3d;
+  --color-k-rouge: #e21b3c;
+  --color-k-bleu: #1368ce;
+  --color-k-jaune: #d89e00;
+  --color-k-vert: #26890c;
+  --color-k-ok: #66bf39;
+  --color-k-ko: #f35;
+  --animate-rebond: rebond 0.5s cubic-bezier(.3,1.6,.6,1) both;
+}
+
+@keyframes rebond { from { transform: scale(.3); opacity: 0 } to { transform: scale(1); opacity: 1 } }
+
+html, body, #racine { height: 100%; }
+body {
+  margin: 0; font-family: var(--font-sans); color: #fff; background: var(--color-k-fond);
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; overscroll-behavior: none;
+}
+button { cursor: pointer; font-family: inherit; }
+button:disabled { cursor: not-allowed; }
+input, textarea, select { font-family: inherit; }
+
+/* fond violet avec motifs (comme une salle de jeu) */
+.fond-jeu {
+  background-color: #46178f;
+  background-image:
+    radial-gradient(circle at 15% 20%, rgba(255,255,255,.07) 0 80px, transparent 81px),
+    radial-gradient(circle at 85% 75%, rgba(255,255,255,.06) 0 140px, transparent 141px),
+    radial-gradient(circle at 70% 10%, rgba(0,0,0,.12) 0 60px, transparent 61px),
+    radial-gradient(circle at 25% 90%, rgba(0,0,0,.1) 0 110px, transparent 111px),
+    linear-gradient(160deg, #5a1fb0 0%, #46178f 45%, #2f0d66 100%);
+}
+.fond-modo { background: linear-gradient(180deg, #f2f0f7 0%, #e9e5f3 100%); color: #222; }
+
+/* boutons en relief */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  font-weight: 800; border-radius: .5rem; padding: .65rem 1.2rem; border: 0;
+  box-shadow: inset 0 -4px 0 rgba(0,0,0,.28); transition: transform .08s, filter .15s, box-shadow .08s;
+  user-select: none;
+}
+.btn:hover:not(:disabled) { filter: brightness(1.08); }
+.btn:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 -2px 0 rgba(0,0,0,.28); }
+.btn:disabled { opacity: .5; }
+.btn-violet { background: #46178f; color: #fff; }
+.btn-blanc { background: #fff; color: #333; }
+.btn-gris { background: #e3e0ea; color: #333; }
+.btn-vert { background: #26890c; color: #fff; }
+.btn-rouge { background: #e21b3c; color: #fff; }
+.btn-noir { background: rgba(0,0,0,.45); color: #fff; }
+.btn-lien { background: transparent; box-shadow: none; color: inherit; padding: .4rem .6rem; }
+
+.carte { background: #fff; color: #222; border-radius: .75rem; box-shadow: 0 4px 0 rgba(0,0,0,.12), 0 8px 24px rgba(40,10,90,.10); }
+.ombre-relief { box-shadow: inset 0 -6px 0 rgba(0,0,0,.25); }
+.texte-ombre { text-shadow: 0 3px 0 rgba(0,0,0,.25); }
+
+.champ {
+  width: 100%; border: 2px solid #d6d2df; border-radius: .5rem; padding: .55rem .75rem; background: #fff; color: #222;
+  font-weight: 600; outline: none; transition: border-color .15s;
+}
+.champ:focus { border-color: #6a2cc7; }
+
+/* barre de défilement discrète */
+.defile::-webkit-scrollbar { width: 10px; height: 10px; }
+.defile::-webkit-scrollbar-thumb { background: rgba(0,0,0,.18); border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
+
+input[type=range].curseur-k { -webkit-appearance: none; appearance: none; height: 16px; border-radius: 8px; background: rgba(255,255,255,.35); outline: none; }
+input[type=range].curseur-k::-webkit-slider-thumb { -webkit-appearance: none; width: 44px; height: 44px; border-radius: 50%; background: #fff; border: 6px solid #46178f; box-shadow: 0 3px 0 rgba(0,0,0,.3); cursor: grab; }
+
+input[type=range].curseur-k.clair { background: rgba(70,23,143,.18); height: 10px; }
+input[type=range].curseur-k.clair::-webkit-slider-thumb { width: 26px; height: 26px; border-width: 5px; }
+
+.pas-de-selection { user-select: none; -webkit-user-select: none; }

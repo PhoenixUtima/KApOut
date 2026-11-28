@@ -1,0 +1,292 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Partie, DUREE_ANNONCE, DUREE_AUTO } from '../app/src/server/partie';
+import { nouveauQuiz, nouvelleQuestion, adapterType, plateauParDefaut, type Quiz, type Question, type Rapport } from '@kapout/shared';
+
+function q(texte: string, bonnes: number[] = [0], temps = 20, extra: Partial<Question> = {}): Question {
+  return {
+    ...nouvelleQuestion('quiz'), texte, temps,
+    reponses: ['A', 'B', 'C', 'D'].map((t, i) => ({ texte: t, correcte: bonnes.includes(i) })), ...extra
+  };
+}
+function quiz(questions: Question[], mode: Quiz['mode'] = 'classique'): Quiz {
+  return { ...nouveauQuiz('Test', mode), questions };
+}
+
+let notifs = 0;
+let rapports: Rapport[] = [];
+const deps = () => ({ notifier: () => { notifs++; }, enregistrerRapport: (r: Rapport) => { rapports.push(r); return 'r.json'; } });
+
+beforeEach(() => { vi.useFakeTimers(); notifs = 0; rapports = []; });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('machine à états (mode classique)', () => {
+  it('déroulé complet : lobby → annonce → réponses → résultats → classement → … → podium → fin', () => {
+    const p = new Partie('123456', quiz([q('Q1'), q('Q2')]), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    expect(a.ok && b.ok).toBe(true);
+    if (!a.ok || !b.ok) return;
+    expect(p.phase).toBe('lobby');
+    p.demarrer();
+    expect(p.phase).toBe('annonce');
+    expect(p.repondre(a.joueur.id, 0, [0])).toBe('tropTard'); // pas encore le droit de répondre
+    vi.advanceTimersByTime(DUREE_ANNONCE);
+    expect(p.phase).toBe('reponses');
+    vi.advanceTimersByTime(2000);
+    expect(p.repondre(a.joueur.id, 0, [0])).toBeNull();
+    expect(p.repondre(a.joueur.id, 0, [1])).toBe('dejaRepondu'); // une seule réponse
+    expect(p.phase).toBe('reponses');
+    vi.advanceTimersByTime(8000);
+    expect(p.repondre(b.joueur.id, 0, [1])).toBeNull();
+    // tout le monde a répondu : fin automatique
+    expect(p.phase).toBe('resultats');
+    expect(a.joueur.score).toBe(Math.round(1000 * (1 - (2000 / 20000) / 2)));
+    expect(b.joueur.score).toBe(0);
+    expect(p.vueHote().stats?.repartition).toEqual([1, 1, 0, 0]);
+    expect(p.vueHote().correction?.bonnes).toEqual([0]);
+    p.suivant();
+    expect(p.phase).toBe('classement');
+    expect(p.vueHote().classement?.[0].nom).toBe('Alice');
+    p.suivant();
+    expect(p.phase).toBe('annonce');
+    expect(p.numero).toBe(1);
+    vi.advanceTimersByTime(DUREE_ANNONCE + 20000); // personne ne répond : fin du temps
+    expect(p.phase).toBe('resultats');
+    expect(p.estDerniere()).toBe(true);
+    p.suivant();
+    expect(p.phase).toBe('podium');
+    expect(rapports).toHaveLength(1);
+    expect(rapports[0].questions).toHaveLength(2);
+    expect(rapports[0].joueurs[0].pseudo).toBe('Alice');
+    p.suivant();
+    expect(p.phase).toBe('fin');
+  });
+
+  it('le temps est mesuré par le serveur et la série donne un bonus', () => {
+    const p = new Partie('1', quiz([q('Q1'), q('Q2'), q('Q3')]), deps());
+    const a = p.rejoindre('Alice');
+    if (!a.ok) throw new Error();
+    p.demarrer();
+    for (let i = 0; i < 3; i++) {
+      vi.advanceTimersByTime(DUREE_ANNONCE);
+      vi.advanceTimersByTime(0);
+      expect(p.repondre(a.joueur.id, i, [0])).toBeNull(); // réponse immédiate = 1000 pts
+      expect(p.phase).toBe('resultats');
+      if (i < 2) { p.suivant(); p.suivant(); }
+    }
+    // 1000 + (1000+100) + (1000+200)
+    expect(a.joueur.score).toBe(3300);
+    expect(a.joueur.serie).toBe(3);
+  });
+
+  it('une mauvaise réponse ou une absence remet la série à zéro ; double points', () => {
+    const p = new Partie('1', quiz([q('Q1'), q('Q2', [0], 20, { points: 'double' }), q('Q3')]), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer(); vi.advanceTimersByTime(DUREE_ANNONCE);
+    p.repondre(a.joueur.id, 0, [0]); p.repondre(b.joueur.id, 0, [0]);
+    p.suivant(); p.suivant(); vi.advanceTimersByTime(DUREE_ANNONCE);
+    p.repondre(a.joueur.id, 1, [2]); p.repondre(b.joueur.id, 1, [0]);
+    expect(a.joueur.serie).toBe(0);
+    expect(b.joueur.serie).toBe(2);
+    expect(b.joueur.score).toBe(1000 + 2000 + 100);
+  });
+
+  it('réponses multiples : points seulement si la sélection est exacte', () => {
+    const p = new Partie('1', quiz([q('Q1', [0, 2], 20, { multiple: true })]), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer(); vi.advanceTimersByTime(DUREE_ANNONCE);
+    p.repondre(a.joueur.id, 0, [2, 0]);
+    p.repondre(b.joueur.id, 0, [0]);
+    expect(a.joueur.score).toBe(1000);
+    expect(b.joueur.score).toBe(0);
+  });
+
+  it('pause : le chrono s’arrête et la pause ne compte pas dans le temps de réponse', () => {
+    const p = new Partie('1', quiz([q('Q1')]), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer(); vi.advanceTimersByTime(DUREE_ANNONCE);
+    vi.advanceTimersByTime(4000);
+    p.mettreEnPause(true);
+    expect(p.repondre(a.joueur.id, 0, [0])).toBe('tropTard');
+    vi.advanceTimersByTime(60000);
+    expect(p.phase).toBe('reponses');
+    p.mettreEnPause(false);
+    p.repondre(a.joueur.id, 0, [0]);
+    expect(a.joueur.reponses.get(0)?.tempsMs).toBe(4000);
+    vi.advanceTimersByTime(16000);
+    expect(p.phase).toBe('resultats');
+  });
+
+  it('« Passer » termine la question ; « Terminer » va au podium', () => {
+    const p = new Partie('1', quiz([q('Q1'), q('Q2'), q('Q3')]), deps());
+    p.rejoindre('Alice');
+    p.demarrer();
+    p.passer();
+    expect(p.phase).toBe('reponses');
+    p.passer();
+    expect(p.phase).toBe('resultats');
+    p.terminer();
+    expect(p.phase).toBe('podium');
+  });
+
+  it('pseudos : doublons, trop courts et injurieux refusés', () => {
+    const p = new Partie('1', quiz([q('Q1')]), deps());
+    expect(p.rejoindre('Alice').ok).toBe(true);
+    expect(p.rejoindre(' alicé ')).toEqual({ ok: false, erreur: 'pseudoPris' });
+    expect(p.rejoindre('A')).toEqual({ ok: false, erreur: 'pseudoCourt' });
+    expect(p.rejoindre('connard')).toEqual({ ok: false, erreur: 'pseudoRefuse' });
+  });
+
+  it('exclusion et reconnexion par jeton', () => {
+    const p = new Partie('1', quiz([q('Q1')]), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.deconnecte(a.joueur.id);
+    expect(p.joueurs.get(a.joueur.id)?.connecte).toBe(false);
+    expect(p.reprendre(a.joueur.token)?.id).toBe(a.joueur.id);
+    expect(p.exclure(b.joueur.id)).toBe(true);
+    expect(p.reprendre(b.joueur.token)).toBeNull();
+    expect(p.joueurs.size).toBe(1);
+  });
+
+  it('un joueur déconnecté ne bloque pas la fin anticipée', () => {
+    const p = new Partie('1', quiz([q('Q1')]), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer(); vi.advanceTimersByTime(DUREE_ANNONCE);
+    p.repondre(a.joueur.id, 0, [0]);
+    expect(p.phase).toBe('reponses');
+    p.deconnecte(b.joueur.id);
+    expect(p.phase).toBe('resultats');
+  });
+
+  it('vidéo « chrono après la vidéo » : attend la fin de la vidéo', () => {
+    const p = new Partie('1', quiz([q('Q1', [0], 20, { media: { type: 'youtube', id: 'dQw4w9WgXcQ', debut: 0, fin: 30 }, chronoApresVideo: true })]), deps());
+    p.rejoindre('Alice');
+    p.demarrer(); vi.advanceTimersByTime(DUREE_ANNONCE);
+    expect(p.phase).toBe('video');
+    p.videoFinie(5); // mauvais numéro : ignoré
+    expect(p.phase).toBe('video');
+    p.videoFinie(0);
+    expect(p.phase).toBe('reponses');
+  });
+
+  it('diapositive : pas de chrono, « Suivant » passe à la question suivante', () => {
+    const d = { ...adapterType(nouvelleQuestion(), 'diapo'), texte: 'Partie 1' };
+    const p = new Partie('1', quiz([d, q('Q1')]), deps());
+    p.rejoindre('Alice');
+    p.demarrer();
+    expect(p.phase).toBe('annonce');
+    vi.advanceTimersByTime(60000);
+    expect(p.phase).toBe('annonce');
+    p.suivant();
+    expect(p.phase).toBe('annonce');
+    expect(p.question?.texte).toBe('Q1');
+  });
+
+  it('sondage : aucun point, la série ne bouge pas', () => {
+    const s = { ...adapterType(nouvelleQuestion(), 'sondage'), texte: 'Préféré ?', reponses: [{ texte: 'x', correcte: false }, { texte: 'y', correcte: false }] };
+    const p = new Partie('1', quiz([q('Q1'), s]), deps());
+    const a = p.rejoindre('Alice');
+    if (!a.ok) throw new Error();
+    p.demarrer(); vi.advanceTimersByTime(DUREE_ANNONCE); p.repondre(a.joueur.id, 0, [0]);
+    p.suivant(); p.suivant(); vi.advanceTimersByTime(DUREE_ANNONCE); p.repondre(a.joueur.id, 1, [1]);
+    expect(a.joueur.score).toBe(1000);
+    expect(a.joueur.serie).toBe(1);
+    expect(p.vueHote().stats?.repartition).toEqual([0, 1]);
+  });
+
+  it('enchaînement automatique', () => {
+    const p = new Partie('1', quiz([q('Q1'), q('Q2')]), deps(), { enchainementAuto: true });
+    p.rejoindre('Alice');
+    p.demarrer(); vi.advanceTimersByTime(DUREE_ANNONCE + 20000);
+    expect(p.phase).toBe('resultats');
+    vi.advanceTimersByTime(DUREE_AUTO);
+    expect(p.phase).toBe('classement');
+    vi.advanceTimersByTime(DUREE_AUTO);
+    expect(p.phase).toBe('annonce');
+  });
+
+  it('les questions incomplètes sont ignorées', () => {
+    const p = new Partie('1', quiz([q(''), q('Q2')]), deps());
+    expect(p.nbQuestions).toBe(1);
+  });
+
+  it('la vue joueur ne contient jamais la bonne réponse ni le texte de la question', () => {
+    const p = new Partie('1', quiz([q('Capitale ?')]), deps());
+    const a = p.rejoindre('Alice');
+    if (!a.ok) throw new Error();
+    p.demarrer(); vi.advanceTimersByTime(DUREE_ANNONCE);
+    const v = JSON.stringify(p.vueJoueur(a.joueur.id));
+    expect(v).not.toContain('Capitale');
+    expect(v).not.toContain('correcte":true');
+    expect(JSON.stringify(p.vueHote())).not.toContain('"bonnes"');
+  });
+});
+
+describe('mode jeu de plateau', () => {
+  function quizPlateau(equipes: boolean, quiRepond: 'actif' | 'tous' = 'actif') {
+    const pl = plateauParDefaut(12);
+    pl.equipes.actif = equipes;
+    pl.quiRepond = quiRepond;
+    const qs = [q('Q1'), q('Q2'), q('Q3')];
+    pl.cases[3].questionId = qs[2].id;
+    return { ...quiz(qs, 'plateau'), plateau: pl };
+  }
+
+  it('individuel : seul le pion actif répond, le modérateur déplace', () => {
+    const p = new Partie('1', quizPlateau(false), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer();
+    expect(p.phase).toBe('plateau');
+    expect(p.vueHote().plateau?.actif).toBe(a.joueur.id);
+    const de = p.plateauDe()!;
+    expect(de).toBeGreaterThanOrEqual(1); expect(de).toBeLessThanOrEqual(6);
+    p.plateauDeplacer(a.joueur.id, 3);
+    p.poserQuestionPlateau({});
+    expect(p.question?.texte).toBe('Q3'); // question attachée à la case 3
+    vi.advanceTimersByTime(DUREE_ANNONCE);
+    expect(p.repondre(b.joueur.id, p.numero, [0])).toBe('pasTonTour');
+    expect(p.repondre(a.joueur.id, p.numero, [0])).toBeNull();
+    expect(p.phase).toBe('resultats'); // le seul joueur attendu a répondu
+    expect(p.vueHote().plateau?.dernierResultat).toEqual({ pion: a.joueur.id, correcte: true });
+    p.suivant();
+    expect(p.phase).toBe('plateau');
+    p.plateauTourSuivant();
+    expect(p.vueHote().plateau?.actif).toBe(b.joueur.id);
+    p.plateauDeplacer(b.joueur.id, 99);
+    expect(p.pions().find((x) => x.id === b.joueur.id)?.position).toBe(11); // borné à l'arrivée
+    p.terminer();
+    expect(p.phase).toBe('podium');
+    expect(p.vueHote().classement?.[0].nom).toBe('Bob'); // le plus avancé gagne
+  });
+
+  it('équipes : pion par équipe, réponse de l’équipe à la majorité', () => {
+    const p = new Partie('1', quizPlateau(true), deps());
+    const a = p.rejoindre('Alice', 'e1'); const b = p.rejoindre('Bob', 'e1'); const c = p.rejoindre('Chloé', 'e2');
+    if (!a.ok || !b.ok || !c.ok) throw new Error();
+    expect(p.pions()).toHaveLength(4);
+    p.demarrer();
+    expect(p.vueHote().plateau?.actif).toBe('e1');
+    p.poserQuestionPlateau({ questionId: p.quiz.questions[0].id });
+    vi.advanceTimersByTime(DUREE_ANNONCE);
+    expect(p.repondre(c.joueur.id, p.numero, [0])).toBe('pasTonTour');
+    p.repondre(a.joueur.id, p.numero, [0]);
+    p.repondre(b.joueur.id, p.numero, [1]);
+    expect(p.phase).toBe('resultats');
+    expect(p.vueHote().plateau?.dernierResultat?.correcte).toBe(true); // 1 sur 2 = la moitié
+    expect(p.vueJoueur(c.joueur.id)?.question?.pourQui).toBe('Équipe Rouge');
+  });
+
+  it('« tout le monde répond »', () => {
+    const p = new Partie('1', quizPlateau(false, 'tous'), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer(); p.poserQuestionPlateau({});
+    vi.advanceTimersByTime(DUREE_ANNONCE);
+    expect(p.repondre(b.joueur.id, p.numero, [0])).toBeNull();
+  });
+});

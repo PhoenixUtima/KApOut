@@ -1,0 +1,37 @@
+{
+  "name": "kapout",
+  "private": true,
+  "version": "1.0.0",
+  "description": "KApOut - quiz en temps réel (écran animateur + joueurs sur téléphone)",
+  "workspaces": [
+    "shared",
+    "app",
+    "client"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build:client && npm run build:app",
+    "build:client": "npm --workspace client run build",
+    "build:app": "node scripts/build-app.mjs",
+    "start": "npm run build && electron app",
+    "test": "vitest run",
+    "test:e2e": "node scripts/e2e.mjs",
+    "typecheck": "tsc -p app --noEmit && tsc -p client --noEmit && tsc -p shared --noEmit",
+    "icones": "node scripts/icones.mjs",
+    "dist": "npm run build && node scripts/empaqueter.mjs"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "socket.io-client": "^4.8.4",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "electron-winstaller@5.4.0": true
+  }
+}

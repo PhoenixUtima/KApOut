@@ -1,0 +1,29 @@
+KApOut — le quiz qui met KO !
+==============================
+
+LANCER
+  Double-clique sur « KApOut » (raccourci sur le Bureau, ou programme\KApOut.exe).
+  Au premier lancement, Windows peut demander d'autoriser KApOut sur le réseau :
+  accepte (réseau privé), sinon les téléphones ne pourront pas rejoindre la partie.
+
+JOUER
+  1. Dans « Mes quiz », clique sur « Jouer » à côté d'un quiz.
+  2. Clique sur « Écran projeté » et glisse la fenêtre sur le vidéoprojecteur
+     (elle s'ouvre directement en plein écran s'il y a un deuxième écran).
+  3. Les joueurs scannent le QR code (ou tapent l'adresse affichée) avec leur
+     téléphone, entrent le code PIN puis leur pseudo. Ils doivent être sur le
+     même Wi-Fi que ce PC.
+  4. Clique sur « Démarrer ». Espace / Entrée = suivant, P = pause, F11 = plein écran.
+
+DONNÉES
+  Tout est dans le dossier « Donnees » :
+    Quiz\       un fichier .quiz.json par quiz (copiable, partageable)
+    Medias\     les images des quiz
+    Rapports\   un rapport par partie (.json + .csv pour Excel)
+    Exports\    les quiz exportés avec leurs images
+  Pour sauvegarder : copie simplement le dossier « Donnees ».
+
+IA (FACULTATIF)
+  Paramètres › Intelligence artificielle : colle une clé Gemini gratuite
+  (https://aistudio.google.com/apikey) pour générer des questions.
+  Fonctionne sans Internet, sauf l'IA, les vidéos YouTube et l'adresse publique.

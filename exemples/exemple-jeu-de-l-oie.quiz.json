@@ -1,0 +1,285 @@
+{
+  "format": "kapout/quiz/1",
+  "id": "exemple-plateau",
+  "titre": "Exemple — Jeu de l’oie des sciences",
+  "mode": "plateau",
+  "couverture": null,
+  "cree": 1795824000000,
+  "modifie": 1795824000000,
+  "description": "Un plateau de 20 cases en équipes : lance le dé, déplace les pions et pose les questions.",
+  "questions": [
+    {
+      "id": "p1",
+      "type": "quiz",
+      "texte": "Combien de pattes a une araignée ?",
+      "temps": 20,
+      "points": "standard",
+      "media": null,
+      "reponses": [
+        {
+          "texte": "6",
+          "correcte": false
+        },
+        {
+          "texte": "8",
+          "correcte": true
+        },
+        {
+          "texte": "10",
+          "correcte": false
+        },
+        {
+          "texte": "12",
+          "correcte": false
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "type": "vraifaux",
+      "texte": "L’eau bout à 100 °C au niveau de la mer.",
+      "temps": 10,
+      "points": "standard",
+      "media": null,
+      "reponses": [
+        {
+          "texte": "Vrai",
+          "correcte": true
+        },
+        {
+          "texte": "Faux",
+          "correcte": false
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "type": "quiz",
+      "texte": "Quelle planète est surnommée la planète rouge ?",
+      "temps": 20,
+      "points": "standard",
+      "media": null,
+      "reponses": [
+        {
+          "texte": "Vénus",
+          "correcte": false
+        },
+        {
+          "texte": "Mars",
+          "correcte": true
+        },
+        {
+          "texte": "Jupiter",
+          "correcte": false
+        },
+        {
+          "texte": "Saturne",
+          "correcte": false
+        }
+      ]
+    },
+    {
+      "id": "p4",
+      "type": "curseur",
+      "texte": "Combien d’os compte le corps humain adulte ?",
+      "temps": 20,
+      "points": "standard",
+      "media": null,
+      "curseur": {
+        "min": 100,
+        "max": 300,
+        "pas": 1,
+        "unite": "os",
+        "bonne": 206,
+        "tolerance": 5
+      }
+    },
+    {
+      "id": "p5",
+      "type": "texte",
+      "texte": "Quel gaz les plantes absorbent-elles pour la photosynthèse ? (formule)",
+      "temps": 20,
+      "points": "standard",
+      "media": null,
+      "acceptees": [
+        "CO2",
+        "dioxyde de carbone",
+        "gaz carbonique"
+      ]
+    },
+    {
+      "id": "p6",
+      "type": "quiz",
+      "texte": "Quel est l’organe le plus grand du corps humain ?",
+      "temps": 20,
+      "points": "standard",
+      "media": null,
+      "reponses": [
+        {
+          "texte": "Le foie",
+          "correcte": false
+        },
+        {
+          "texte": "La peau",
+          "correcte": true
+        },
+        {
+          "texte": "Le cerveau",
+          "correcte": false
+        },
+        {
+          "texte": "Les poumons",
+          "correcte": false
+        }
+      ]
+    },
+    {
+      "id": "p7",
+      "type": "vraifaux",
+      "texte": "La lumière va plus vite que le son.",
+      "temps": 10,
+      "points": "standard",
+      "media": null,
+      "reponses": [
+        {
+          "texte": "Vrai",
+          "correcte": true
+        },
+        {
+          "texte": "Faux",
+          "correcte": false
+        }
+      ]
+    },
+    {
+      "id": "p8",
+      "type": "puzzle",
+      "texte": "Du plus petit au plus grand",
+      "temps": 30,
+      "points": "standard",
+      "media": null,
+      "elements": [
+        "Atome",
+        "Cellule",
+        "Fourmi",
+        "Éléphant"
+      ]
+    }
+  ],
+  "plateau": {
+    "colonnes": 5,
+    "cases": [
+      {
+        "type": "depart",
+        "questionId": null
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "bonus",
+        "questionId": null,
+        "effet": 2
+      },
+      {
+        "type": "malus",
+        "questionId": null,
+        "effet": -2
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "bonus",
+        "questionId": null,
+        "effet": 2
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "malus",
+        "questionId": null,
+        "effet": -2
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "bonus",
+        "questionId": null,
+        "effet": 2
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "question",
+        "questionId": null
+      },
+      {
+        "type": "arrivee",
+        "questionId": null,
+        "effet": -2
+      }
+    ],
+    "equipes": {
+      "actif": true,
+      "liste": [
+        {
+          "id": "e1",
+          "nom": "Équipe Rouge",
+          "couleur": "#e21b3c"
+        },
+        {
+          "id": "e2",
+          "nom": "Équipe Bleue",
+          "couleur": "#1368ce"
+        },
+        {
+          "id": "e3",
+          "nom": "Équipe Jaune",
+          "couleur": "#d89e00"
+        }
+      ]
+    },
+    "de": {
+      "actif": true,
+      "faces": 6
+    },
+    "quiRepond": "actif"
+  }
+}
