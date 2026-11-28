@@ -47,11 +47,15 @@ export interface Question {
   acceptees?: string[];       // texte
   curseur?: ReglageCurseur;   // curseur
   elements?: string[];        // puzzle : dans le BON ordre (3 ou 4)
+  /** plateau : une case « difficile » sans question attachée pioche d'abord parmi les questions difficiles */
+  difficulte?: Difficulte;
 }
 
 /* ---------------- mode jeu de plateau ---------------- */
 
 export type TypeCase = 'depart' | 'question' | 'bonus' | 'malus' | 'vide' | 'arrivee';
+export type Difficulte = 'facile' | 'moyen' | 'difficile';
+export const DIFFICULTES: Difficulte[] = ['facile', 'moyen', 'difficile'];
 
 export interface CasePlateau {
   type: TypeCase;
@@ -60,6 +64,8 @@ export interface CasePlateau {
   /** bonus / malus : nombre de cases à avancer (+) ou reculer (-) */
   effet?: number;
   libelle?: string;
+  /** case question : difficulté (multiplie les points, fait avancer plus ou moins) — « moyen » par défaut */
+  difficulte?: Difficulte;
 }
 
 export interface Equipe { id: string; nom: string; couleur: string }
@@ -71,6 +77,19 @@ export interface ReglagePlateau {
   de: { actif: boolean; faces: number };
   /** qui répond à la question d'une case : le pion dont c'est le tour, ou tout le monde */
   quiRepond: 'actif' | 'tous';
+  /** condition de victoire */
+  objectif: ObjectifPlateau;
+  /** récompense d'une bonne réponse selon la difficulté de la case */
+  recompenses: Record<Difficulte, { points: number; cases: number }>;
+}
+
+/** arrivee : le premier sur la dernière case gagne · points : le premier à N points · tours : meilleur score après N tours */
+export interface ObjectifPlateau {
+  type: 'arrivee' | 'points' | 'tours';
+  points: number;
+  tours: number;
+  /** il faut tomber pile sur l'arrivée (sinon le pion recule du surplus) */
+  arriveeExacte: boolean;
 }
 
 export type ModeJeu = 'classique' | 'plateau';

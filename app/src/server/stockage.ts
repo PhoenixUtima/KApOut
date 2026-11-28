@@ -46,7 +46,7 @@ export class Stockage {
     for (const f of fs.readdirSync(d)) {
       if (!f.toLowerCase().endsWith('.quiz.json')) continue;
       try {
-        const brut = JSON.parse(fs.readFileSync(path.join(d, f), 'utf8'));
+        const brut = JSON.parse(fs.readFileSync(path.join(d, f), 'utf8').replace(/^\uFEFF/, ''));
         let q = normaliserQuiz(brut);
         if (this.fichiers.has(q.id)) {
           // deux fichiers avec le même id (fichier copié à la main) : on donne un nouvel id à celui-ci
@@ -68,7 +68,7 @@ export class Stockage {
   lireQuiz(id: string): Quiz | null {
     const f = this.fichierDe(id);
     if (!f) return null;
-    try { return normaliserQuiz(JSON.parse(fs.readFileSync(path.join(this.dossier('Quiz'), f), 'utf8'))); }
+    try { return normaliserQuiz(JSON.parse(fs.readFileSync(path.join(this.dossier('Quiz'), f), 'utf8').replace(/^\uFEFF/, ''))); }
     catch { return null; }
   }
 
@@ -161,7 +161,7 @@ export class Stockage {
     let nom = base;
     for (let i = 2; fs.existsSync(path.join(dir, nom + '.json')); i++) nom = `${base}-${i}`;
     ecrireAtomique(path.join(dir, nom + '.json'), JSON.stringify(r, null, 2));
-    ecrireAtomique(path.join(dir, nom + '.csv'), '﻿' + rapportCsv(r));
+    ecrireAtomique(path.join(dir, nom + '.csv'), '\uFEFF' + rapportCsv(r));
     return nom + '.json';
   }
 
@@ -171,7 +171,7 @@ export class Stockage {
     for (const f of fs.readdirSync(dir)) {
       if (!f.endsWith('.json')) continue;
       try {
-        const r = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as Rapport;
+        const r = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8').replace(/^\uFEFF/, '')) as Rapport;
         if (r.format !== 'kapout/rapport/1') continue;
         out.push({ fichier: f, quizTitre: r.quizTitre, debut: r.debut, nbJoueurs: r.joueurs.length, nbQuestions: r.questions.length, mode: r.mode });
       } catch {}
@@ -189,7 +189,7 @@ export class Stockage {
   lireRapport(fichier: string): Rapport | null {
     const p = this.cheminRapport(fichier);
     if (!p || !p.endsWith('.json')) return null;
-    try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
+    try { return JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; }
   }
 
   async supprimerRapport(fichier: string) {

@@ -8,10 +8,11 @@ Quiz temps réel façon « jeu télé » (nom, logo et musiques originaux : ne j
 - Le serveur fait autorité : `app/src/server/partie.ts` (machine à états `lobby → annonce → (video) → reponses → resultats → classement → … → podium → fin`, plus `plateau`). Chaque client reçoit une **vue** complète (`VueHote` / `VueJoueur`, dans `shared/src/evenements.ts`). Le temps de réponse est mesuré par le serveur. Les bonnes réponses ne sont jamais envoyées aux téléphones avant la phase `resultats`.
 - Accès animateur : une clé aléatoire par lancement (`?cle=` puis en-tête `X-Kapout-Cle` et `auth.cle` du socket). Les requêtes qui arrivent par le tunnel Cloudflare (en-têtes `cf-*`) sont refusées côté animateur.
 - Dossier de base (`dossierBase()` dans main.ts) : racine du dépôt (sources), dossier de l'exe portable, parent de `programme\`, sinon `Documents\KApOut`.
-- Sons générés en WebAudio (`client/src/lib/sons.ts`), pas de fichiers audio.
+- Bruitages générés en WebAudio (`client/src/lib/sons.ts`). Musiques : fichiers OGG dans `client/public/musique/`, composés par `scripts/musique/compose.py` et rendus avec FL Studio (voir `scripts/musique/LISEZ-MOI.md`) ; `sons.ts` les enchaîne en playlist avec fondu.
+- Style : anguleux, biseaux et ombres franches (classes `.btn`, `.carte`, `.panneau-*` dans `client/src/styles.css`, rayons Tailwind quasi nuls). Icônes : `composants/Icone.tsx` (pas d'emoji dans l'interface).
 
 ## Règles de score (tests dans `tests/regles.test.ts`)
-`round(1000 × (1 − (t/limite)/2))`, ×2 en double points, bonus de série +100 par bonne réponse d'affilée (max +500). Choix multiple : il faut exactement l'ensemble juste.
+`round(1000 × (1 − (t/limite)/2))`, ×2 en double points, × le multiplicateur de difficulté de la case en mode plateau, bonus de série +100 par bonne réponse d'affilée (max +500). Choix multiple : il faut exactement l'ensemble juste.
 
 ## Vérifier un changement
 - `npm test` (unitaires), `npm run typecheck`, `npm run build:app && npm run test:e2e` (vrai serveur + 40 joueurs simulés, modes classique et plateau).

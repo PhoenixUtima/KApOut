@@ -6,6 +6,7 @@ import * as sons from '../lib/sons';
 import { T } from '../i18n';
 import { Logo } from '../composants/Logo';
 import type { PropsEcran } from './Ecran';
+import { Icone } from '../composants/Icone';
 
 // Révélation : 3e, puis 2e, puis 1er (roulement de tambour), confettis et fanfare.
 export function Podium({ vue, son, controles, onAccueil, onRapport, onRejouer }: PropsEcran) {
@@ -36,7 +37,7 @@ export function Podium({ vue, son, controles, onAccueil, onRapport, onRejouer }:
       <div className="flex w-[26vmin] flex-col items-center justify-end">
         {l && visible && (
           <motion.div initial={{ y: 30, opacity: 0, scale: 0.6 }} animate={{ y: 0, opacity: 1, scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 14 }} className="mb-[1.5vmin] text-center">
-            {rang === 1 && <motion.div animate={{ rotate: [-8, 8, -8] }} transition={{ repeat: Infinity, duration: 1.6 }} className="text-[8vmin] leading-none">👑</motion.div>}
+            {rang === 1 && <motion.div animate={{ rotate: [-8, 8, -8] }} transition={{ repeat: Infinity, duration: 1.6 }} className="text-[8vmin] leading-none text-[#ffcc1f] drop-shadow-[0_3px_0_rgba(0,0,0,.35)]"><Icone nom="couronne" taille="1em" epaisseur={2.6} /></motion.div>}
             <div className="max-w-[26vmin] truncate rounded-lg bg-white px-4 py-2 text-[3.4vmin] font-black text-[#333] shadow-[0_5px_0_rgba(0,0,0,.25)]">{l.nom}</div>
             <div className="mt-1 text-[2.8vmin] font-black texte-ombre">{l.score} {T.commun.pts}</div>
           </motion.div>
@@ -63,8 +64,8 @@ export function Podium({ vue, son, controles, onAccueil, onRapport, onRejouer }:
       </div>
       {controles && etape >= 4 && (
         <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="absolute bottom-[3vmin] left-0 right-0 flex flex-wrap justify-center gap-3">
-          {vue.rapport && <button className="btn btn-blanc" onClick={() => onRapport?.(vue.rapport!)}>📊 {T.ecran.voirRapport}</button>}
-          <button className="btn btn-blanc" onClick={onRejouer}>🔁 {T.ecran.nouvellePartie}</button>
+          {vue.rapport && <button className="btn btn-blanc" onClick={() => onRapport?.(vue.rapport!)}><Icone nom="stats" /> {T.ecran.voirRapport}</button>}
+          <button className="btn btn-blanc" onClick={onRejouer}><Icone nom="rejouer" /> {T.ecran.nouvellePartie}</button>
           <button className="btn btn-violet" onClick={onAccueil}>{T.ecran.accueil}</button>
         </motion.div>
       )}

@@ -4,6 +4,7 @@ import type { Question, TypeQuestion } from '@kapout/shared';
 import { api } from '../lib/api';
 import { T, erreur as texteErreur } from '../i18n';
 import { Modale } from '../composants/Modale';
+import { Icone } from '../composants/Icone';
 
 interface Props { ouverte: boolean; onFermer: () => void; onAjouter: (q: Question[]) => void; onParametres: () => void }
 const TYPES_IA: TypeQuestion[] = ['quiz', 'vraifaux', 'texte', 'curseur', 'puzzle'];
@@ -34,7 +35,7 @@ export function ModaleIA({ ouverte, onFermer, onAjouter, onParametres }: Props) 
   const fermer = () => { setResultat(null); setErr(''); onFermer(); };
 
   return (
-    <Modale ouverte={ouverte} onFermer={fermer} largeur={680} titre={'✨ ' + T.ia.titre}>
+    <Modale ouverte={ouverte} onFermer={fermer} largeur={680} titre={T.ia.titre}>
       {aCle === false ? (
         <div className="flex flex-col items-center gap-4 py-4 text-center">
           <p className="font-bold">{T.ia.pasDeCle}</p>
@@ -42,7 +43,7 @@ export function ModaleIA({ ouverte, onFermer, onAjouter, onParametres }: Props) 
         </div>
       ) : resultat ? (
         <div className="flex flex-col gap-3">
-          <p className="rounded-lg bg-[#fff4d1] px-3 py-2 text-sm font-bold text-[#7a5a00]">⚠ {T.ia.verifier}</p>
+          <p className="rounded-lg bg-[#fff4d1] px-3 py-2 text-sm font-bold text-[#7a5a00]"><Icone nom="alerte" className="mr-1.5 align-[-0.15em]" />{T.ia.verifier}</p>
           <div className="defile flex max-h-[50vh] flex-col gap-2 overflow-y-auto pr-1">
             {resultat.map((q, i) => (
               <label key={q.id} className={'flex cursor-pointer gap-3 rounded-lg border-2 p-3 ' + (gardees.has(q.id) ? 'border-k-violet bg-k-violet/5' : 'border-gray-200 opacity-60')}>
@@ -99,7 +100,7 @@ export function ModaleIA({ ouverte, onFermer, onAjouter, onParametres }: Props) 
           {err && <p className="rounded-lg bg-[#ffe0e5] px-3 py-2 text-sm font-bold text-[#b0102a]">{err}</p>}
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-gray-400">{T.ia.internet}</span>
-            <button className="btn btn-violet" disabled={occupe || !theme.trim()} onClick={generer}>{occupe ? <span className="animate-pulse">{T.ia.generation}</span> : '✨ ' + T.ia.generer}</button>
+            <button className="btn btn-violet" disabled={occupe || !theme.trim()} onClick={generer}>{occupe ? <span className="animate-pulse">{T.ia.generation}</span> : <><Icone nom="etincelle" /> {T.ia.generer}</>}</button>
           </div>
         </div>
       )}

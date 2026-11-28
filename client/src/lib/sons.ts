@@ -1,4 +1,5 @@
-// KApOut — sons et musiques GÉNÉRÉS (Web Audio) : aucun fichier audio, donc aucun droit d'auteur.
+// KApOut — effets sonores générés en Web Audio + musiques originales (client/public/musique, composées par
+// scripts/musique/compose.py et rendues avec FL Studio) : rien qui soit soumis aux droits d'un tiers.
 let ctx: AudioContext | null = null;
 let maitre: GainNode | null = null;
 let volume = 0.8;
@@ -65,82 +66,75 @@ function grosseCaisse(c: AudioContext, dest: AudioNode, t: number, gain = 0.9) {
   o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.3);
 }
 
-/* ---------------- musiques en boucle (séquenceur) ---------------- */
+/* ---------------- musiques (morceaux composés pour KApOut, rendus avec FL Studio) ----------------
+   Chaque ambiance a plusieurs morceaux joués dans un ordre aléatoire, avec fondu enchaîné :
+   la musique ne tourne plus en boucle sur quelques mesures. Les morceaux de question démarrent
+   à un endroit au hasard, pour ne pas toujours entendre le même début. */
 
-interface Musique { arreter(): void }
-let musiqueEnCours: Musique | null = null;
-let nomMusique = '';
+const LISTES = {
+  lobby: ['lobby-funk', 'lobby-chill', 'lobby-house'],
+  plateau: ['plateau-jazz', 'plateau-ambiance', 'lobby-chill'],
+  question: ['question-pulse', 'question-cordes', 'question-jazz'],
+  podium: ['podium']
+} as const;
+export type NomMusique = keyof typeof LISTES | '';
 
-function sequenceur(bpm: number, pas: (c: AudioContext, dest: AudioNode, i: number, t: number, d: number) => void, gainMusique = 0.5): Musique {
+const FONDU = 1.2;
+const GAIN_MUSIQUE = 0.75;
+interface Piste { el: HTMLAudioElement; g: GainNode; fin(): void }
+let piste: Piste | null = null;
+let nomMusique: NomMusique = '';
+const derniers: Record<string, string> = {};
+
+function choisir(nom: keyof typeof LISTES): string {
+  const l = LISTES[nom];
+  const possibles = l.length > 1 ? l.filter((x) => x !== derniers[nom]) : l;
+  const m = possibles[Math.floor(Math.random() * possibles.length)];
+  derniers[nom] = m;
+  return m;
+}
+
+function jouer(nom: keyof typeof LISTES): Piste | null {
   const a = audio();
-  if (!a) return { arreter() {} };
+  if (!a) return null;
   const { c, m } = a;
-  const bus = c.createGain();
-  bus.gain.value = 0;
-  bus.gain.linearRampToValueAtTime(gainMusique, c.currentTime + 0.6);
-  bus.connect(m);
-  const d = 60 / bpm / 4; // double-croche
-  let i = 0;
-  let prochain = c.currentTime + 0.1;
-  const tick = setInterval(() => {
-    while (prochain < c.currentTime + 0.15) { pas(c, bus, i++, prochain, d); prochain += d; }
-  }, 25);
-  return {
-    arreter() {
-      clearInterval(tick);
-      bus.gain.cancelScheduledValues(c.currentTime);
-      bus.gain.setTargetAtTime(0, c.currentTime, 0.15);
-      setTimeout(() => bus.disconnect(), 1200);
+  const el = new Audio(`/musique/${choisir(nom)}.ogg`);
+  el.preload = 'auto';
+  const g = c.createGain();
+  g.gain.value = 0;
+  try { c.createMediaElementSource(el).connect(g); } catch { return null; }
+  g.connect(m);
+  let fini = false;
+  const p: Piste = {
+    el, g,
+    fin() {
+      if (fini) return; fini = true;
+      g.gain.cancelScheduledValues(c.currentTime);
+      g.gain.setValueAtTime(g.gain.value, c.currentTime);
+      g.gain.linearRampToValueAtTime(0, c.currentTime + FONDU);
+      setTimeout(() => { el.pause(); el.src = ''; g.disconnect(); }, FONDU * 1000 + 100);
     }
   };
+  el.addEventListener('loadedmetadata', () => {
+    if (nom === 'question' && el.duration > 40) el.currentTime = Math.floor(Math.random() * (el.duration - 35));
+  }, { once: true });
+  // morceau suivant un peu avant la fin, pour un fondu enchaîné
+  el.addEventListener('timeupdate', () => {
+    if (!fini && el.duration && el.duration - el.currentTime < FONDU + 0.3 && piste === p) { p.fin(); piste = jouer(nom); }
+  });
+  el.play().then(() => {
+    g.gain.setValueAtTime(0, c.currentTime);
+    g.gain.linearRampToValueAtTime(GAIN_MUSIQUE, c.currentTime + (nom === 'question' ? 0.4 : FONDU));
+  }).catch(() => {});
+  return p;
 }
 
-const ACCORDS_LOBBY = [[48, 60, 64, 67], [45, 57, 60, 64], [41, 57, 60, 65], [43, 55, 59, 62]]; // Do, Lam, Fa, Sol
-const MELODIE_LOBBY = [72, -1, 76, -1, 79, 76, 74, -1, 72, -1, 69, -1, 71, -1, 74, -1];
-
-function lobby(): Musique {
-  return sequenceur(124, (c, dest, i, t, d) => {
-    const mesure = Math.floor(i / 16) % 4, s = i % 16;
-    const acc = ACCORDS_LOBBY[mesure];
-    if (s % 4 === 0) grosseCaisse(c, dest, t, 0.55);
-    if (s % 4 === 2) bruit(c, dest, t, 0.05, 0.12);
-    if (s === 4 || s === 12) bruit(c, dest, t, 0.14, 0.18, 1800, 'bandpass');
-    if (s % 2 === 0) note(c, dest, acc[0] - 12 + (s % 8 === 6 ? 12 : 0), t, d * 1.6, 'square', 0.09);
-    note(c, dest, acc[1 + (s % 3)] + 12, t, d * 0.9, 'triangle', 0.07);
-    const mel = MELODIE_LOBBY[(s + mesure * 3) % 16];
-    if (Math.floor(i / 64) % 2 === 1 && mel > 0 && s % 2 === 0) note(c, dest, mel, t, d * 1.8, 'sine', 0.08);
-  }, 0.45);
-}
-
-const ACCORDS_QUESTION = [[45, 57, 60, 64], [41, 53, 57, 60], [48, 55, 60, 64], [40, 56, 59, 64]]; // Lam, Fa, Do, Mi
-function question(): Musique {
-  return sequenceur(138, (c, dest, i, t, d) => {
-    const mesure = Math.floor(i / 16) % 4, s = i % 16;
-    const acc = ACCORDS_QUESTION[mesure];
-    if (s % 4 === 0) grosseCaisse(c, dest, t, 0.4);
-    bruit(c, dest, t, 0.03, s % 2 ? 0.04 : 0.08);
-    if (s % 2 === 0) note(c, dest, acc[0] - 12, t, d * 1.2, 'sawtooth', 0.05);
-    note(c, dest, acc[1 + (i % 3)] + 12, t, d * 0.7, 'square', 0.035);
-  }, 0.4);
-}
-
-function podium(): Musique {
-  return sequenceur(100, (c, dest, i, t, d) => {
-    const s = i % 16, acc = ACCORDS_LOBBY[Math.floor(i / 16) % 4];
-    if (s % 8 === 0) grosseCaisse(c, dest, t, 0.5);
-    if (s % 4 === 0) for (const n of acc.slice(1)) note(c, dest, n, t, d * 3.5, 'triangle', 0.05);
-  }, 0.35);
-}
-
-export type NomMusique = 'lobby' | 'question' | 'podium' | '';
 export function musique(nom: NomMusique) {
   if (nom === nomMusique) return;
-  musiqueEnCours?.arreter();
-  musiqueEnCours = null;
+  piste?.fin();
+  piste = null;
   nomMusique = nom;
-  if (nom === 'lobby') musiqueEnCours = lobby();
-  else if (nom === 'question') musiqueEnCours = question();
-  else if (nom === 'podium') musiqueEnCours = podium();
+  if (nom) piste = jouer(nom);
 }
 
 /* ---------------- effets ---------------- */

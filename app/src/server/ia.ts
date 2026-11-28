@@ -89,7 +89,7 @@ export async function genererQuestions(cle: string, d: DemandeIA, modele?: strin
     const qs = Array.isArray(brut?.questions) ? brut.questions : [];
     const temps = d.temps || 20;
     // on repasse par la normalisation des quiz : tout ce qui sort de l'IA est nettoyé comme un fichier importé
-    const quiz = normaliserQuiz({ titre: 'IA', questions: qs.map((q: any) => ({ ...q, temps, points: q.type === 'sondage' ? 'aucun' : 'standard' })) });
+    const quiz = normaliserQuiz({ titre: 'IA', questions: qs.map((q: any) => ({ ...q, temps, points: q.type === 'sondage' ? 'aucun' : 'standard', difficulte: d.difficulte })) });
     return quiz.questions.filter((q) => q.texte.trim());
   }
   throw new Error(derniere);

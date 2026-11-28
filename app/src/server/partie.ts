@@ -6,7 +6,7 @@ import { randomBytes, randomInt } from 'crypto';
 import {
   type Quiz, type Question, type Phase, type VueHote, type VueJoueur, type OptionsPartie, type LigneClassement,
   type Statistiques, type Correction, type QuestionPublique, type ReponseJoueur, type Rapport, type EtatPlateau,
-  type Equipe, type PionPlateau,
+  type Equipe, type PionPlateau, type Difficulte,
   pointsReponse, bonusSerie, comptePoints, estCorrecte, nettoyerReponse, questionJouable, problemesQuestion,
   normaliserTexte, nettoyerPseudo, pseudoInjurieux, COULEURS_PIONS, MOTS_INTERDITS_DEFAUT
 } from '@kapout/shared';
@@ -86,7 +86,10 @@ export class Partie {
   private actif: string | null = null;
   private de = { valeur: null as number | null, lancement: 0 };
   private posees = new Set<string>();
-  private dernierResultatPlateau: { pion: string; correcte: boolean | null } | null = null;
+  private dernierResultatPlateau: EtatPlateau['dernierResultat'] = null;
+  private difficulteEnCours: Difficulte = 'moyen';
+  private tour = 1;
+  private gagnant: string | null = null;
   private eligibles: Set<string> | null = null;   // joueurs qui doivent répondre à la question en cours
 
   constructor(pin: string, quiz: Quiz, private deps: DepsPartie, options?: Partial<OptionsPartie>) {
@@ -331,6 +334,7 @@ export class Partie {
           if (rep.correcte) {
             j.serie++;
             rep.points = pointsReponse(rep.tempsMs, limite, q.points);
+            if (this.estPlateau) rep.points = Math.round(rep.points * this.quiz.plateau!.recompenses[this.difficulteEnCours].points);
             rep.bonus = bonusSerie(j.serie);
           } else j.serie = 0;
         } else if (correcteType && q.points === 'aucun') {
@@ -347,7 +351,12 @@ export class Partie {
     this.historique.push({ question: q, numero: this.numero, eligibles });
     this.stats = this.calculerStats(q);
     this.correction = this.calculerCorrection(q);
-    if (this.estPlateau && this.actif) this.dernierResultatPlateau = { pion: this.actif, correcte: this.resultatDuPion(this.actif) };
+    if (this.estPlateau && this.actif) {
+      const correcte = this.resultatDuPion(this.actif);
+      const d = this.difficulteEnCours;
+      this.dernierResultatPlateau = { pion: this.actif, correcte, difficulte: d, cases: correcte ? this.quiz.plateau!.recompenses[d].cases : 0 };
+    }
+    if (this.estPlateau) this.verifierVictoire();
     this.phase = 'resultats';
     this.finPhase = null; this.dureePhase = null;
     if (this.options.enchainementAuto) this.minuter(DUREE_AUTO, () => this.suivant());
@@ -513,7 +522,9 @@ export class Partie {
     const ps = this.pions();
     if (!ps.length) return;
     const i = ps.findIndex((p) => p.id === this.actif);
+    if (i >= 0 && i + 1 >= ps.length) this.tour++;
     this.actif = ps[(i + 1) % ps.length].id;
+    this.verifierVictoire();
     this.de.valeur = null;
     this.dernierResultatPlateau = null;
     this.changement();
@@ -532,25 +543,54 @@ export class Partie {
     if (!this.pions().some((p) => p.id === pion)) return;
     const n = this.quiz.plateau!.cases.length;
     this.positions.set(pion, Math.max(0, Math.min(n - 1, Math.round(position))));
+    this.verifierVictoire();
     this.changement();
   }
 
   poserQuestionPlateau(p: { questionId?: string | null }) {
     if (this.phase !== 'plateau' || !this.questions.length) return;
     let q: Question | undefined;
+    const c = this.actif ? this.quiz.plateau!.cases[this.positions.get(this.actif) || 0] : undefined;
+    const niveauCase: Difficulte | undefined = c?.type === 'question' ? c.difficulte || 'moyen' : undefined;
     if (p.questionId) q = this.questions.find((x) => x.id === p.questionId);
-    if (!q && this.actif) {
-      const c = this.quiz.plateau!.cases[this.positions.get(this.actif) || 0];
-      if (c?.questionId) q = this.questions.find((x) => x.id === c.questionId);
-    }
+    if (!q && c?.questionId) q = this.questions.find((x) => x.id === c.questionId);
     if (!q) {
-      const libres = this.questions.filter((x) => !this.posees.has(x.id) && x.type !== 'diapo');
-      const choix = libres.length ? libres : this.questions.filter((x) => x.type !== 'diapo');
-      q = (choix.length ? choix : this.questions)[randomInt((choix.length ? choix : this.questions).length)];
+      // au hasard : d'abord les questions pas encore posées du même niveau que la case
+      const jouables = this.questions.filter((x) => x.type !== 'diapo');
+      const libres = jouables.filter((x) => !this.posees.has(x.id));
+      const niveau = (l: Question[]) => (niveauCase ? l.filter((x) => (x.difficulte || 'moyen') === niveauCase) : []);
+      const choix = [niveau(libres), libres, niveau(jouables), jouables, this.questions].find((l) => l.length)!;
+      q = choix[randomInt(choix.length)];
     }
+    this.difficulteEnCours = niveauCase || q.difficulte || 'moyen';
     this.posees.add(q.id);
     this.dernierResultatPlateau = null;
     this.poserQuestion(0, q);
+  }
+
+  /** objectif atteint ? Le gagnant est annoncé ; l'animateur choisit quand passer au podium. */
+  private verifierVictoire() {
+    if (!this.estPlateau || this.gagnant) return;
+    const o = this.quiz.plateau!.objectif;
+    const ps = this.pions();
+    if (!ps.length) return;
+    let g: PionPlateau | undefined;
+    if (o.type === 'arrivee') {
+      const fin = this.quiz.plateau!.cases.length - 1;
+      const arrives = ps.filter((p) => p.position >= fin);
+      g = arrives.find((p) => p.id === this.actif) || arrives.sort((a, b) => b.score - a.score)[0];
+    } else if (o.type === 'points') {
+      g = ps.filter((p) => p.score >= o.points).sort((a, b) => b.score - a.score)[0];
+    } else if (this.tour > o.tours) {
+      g = [...ps].sort((a, b) => this.ordrePlateau(a, b))[0];
+    }
+    if (g) this.gagnant = g.id;
+  }
+
+  /** ordre du classement plateau selon l'objectif ; le gagnant reste premier */
+  private ordrePlateau(a: { id: string; position: number; score: number }, b: { id: string; position: number; score: number }) {
+    if (this.gagnant && (a.id === this.gagnant) !== (b.id === this.gagnant)) return a.id === this.gagnant ? -1 : 1;
+    return this.quiz.plateau!.objectif.type === 'arrivee' ? b.position - a.position || b.score - a.score : b.score - a.score || b.position - a.position;
   }
 
   private retourPlateau() {
@@ -564,13 +604,17 @@ export class Partie {
   private etatPlateau(): EtatPlateau | null {
     if (!this.estPlateau) return null;
     const pl = this.quiz.plateau!;
+    const g = this.gagnant ? this.pions().find((p) => p.id === this.gagnant) : undefined;
     return {
       colonnes: pl.colonnes,
-      cases: pl.cases.map((c) => ({ type: c.type, effet: c.effet, libelle: c.libelle, aQuestion: !!c.questionId })),
+      cases: pl.cases.map((c) => ({ type: c.type, effet: c.effet, libelle: c.libelle, aQuestion: !!c.questionId, difficulte: c.type === 'question' ? c.difficulte || 'moyen' : undefined })),
       pions: this.pions(), actif: this.actif,
       de: { actif: pl.de.actif, faces: pl.de.faces, valeur: this.de.valeur, lancement: this.de.lancement },
       quiRepond: pl.quiRepond, equipes: this.avecEquipes,
-      dernierResultat: this.dernierResultatPlateau
+      dernierResultat: this.dernierResultatPlateau,
+      objectif: pl.objectif, recompenses: pl.recompenses, tour: this.tour,
+      gagnant: g ? { id: g.id, nom: g.nom, couleur: g.couleur } : null,
+      difficulteEnCours: ['annonce', 'video', 'reponses', 'resultats'].includes(this.phase) ? this.difficulteEnCours : null
     };
   }
 
@@ -641,7 +685,7 @@ export class Partie {
   classementEquipes(): LigneClassement[] {
     if (!this.avecEquipes) return [];
     // plateau : d'abord la position sur le plateau, puis le score
-    const t = this.pions().sort((a, b) => b.position - a.position || b.score - a.score);
+    const t = this.pions().sort((a, b) => this.ordrePlateau(a, b));
     let rang = 0, cle = '';
     return t.map((p, i) => {
       const c = p.position + ':' + p.score;
@@ -655,7 +699,7 @@ export class Partie {
     if (!this.estPlateau || this.avecEquipes) return this.classement();
     const c = this.classement();
     const pos = (id: string) => this.positions.get(id) || 0;
-    c.sort((a, b) => pos(b.id) - pos(a.id) || b.score - a.score);
+    c.sort((a, b) => this.ordrePlateau({ id: a.id, position: pos(a.id), score: a.score }, { id: b.id, position: pos(b.id), score: b.score }));
     let rang = 0, cle = '';
     c.forEach((l, i) => { const k = pos(l.id) + ':' + l.score; if (k !== cle) { rang = i + 1; cle = k; } l.rang = rang; });
     return c;
@@ -726,7 +770,9 @@ export class Partie {
       v.plateau = {
         position: monPion ? this.positions.get(monPion) || 0 : 0,
         nbCases: this.quiz.plateau!.cases.length,
-        actif: !!monPion && monPion === this.actif, nomActif: pa?.nom
+        actif: !!monPion && monPion === this.actif, nomActif: pa?.nom,
+        gagnant: this.gagnant ? this.pions().find((p) => p.id === this.gagnant)?.nom : null,
+        difficulte: ['annonce', 'video', 'reponses', 'resultats'].includes(this.phase) ? this.difficulteEnCours : null
       };
     }
     return v;

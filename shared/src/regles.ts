@@ -1,6 +1,6 @@
 // KApOut — règles du jeu : calcul des points, vérification des réponses, outils communs.
 // Code pur (sans dépendance) : utilisé par le serveur, l'interface et les tests.
-import type { Question, Points, Quiz, TypeQuestion, ReglagePlateau, CasePlateau, Equipe, Media } from './types';
+import type { Question, Points, Quiz, TypeQuestion, ReglagePlateau, CasePlateau, Equipe, Media, Difficulte, ObjectifPlateau } from './types';
 import { FORMAT_QUIZ, TEMPS_POSSIBLES } from './types';
 
 /* ---------------- points ---------------- */
@@ -153,6 +153,20 @@ export const COULEURS_PIONS = [
   '#46178f', '#00897b', '#6d4c41', '#5c6bc0', '#7cb342', '#f4511e', '#8e24aa', '#039be5'
 ];
 
+export const OBJECTIF_DEFAUT: ObjectifPlateau = { type: 'arrivee', points: 5000, tours: 10, arriveeExacte: false };
+export const RECOMPENSES_DEFAUT: Record<Difficulte, { points: number; cases: number }> = {
+  facile: { points: 0.5, cases: 1 }, moyen: { points: 1, cases: 2 }, difficile: { points: 2, cases: 3 }
+};
+const estDifficulte = (x: unknown): x is Difficulte => x === 'facile' || x === 'moyen' || x === 'difficile';
+
+/** Case d'arrivée d'un pion qui avance de n : avec « arrivée exacte », le surplus le fait reculer. */
+export function caseApresDeplacement(depart: number, n: number, nbCases: number, exacte: boolean): number {
+  const fin = nbCases - 1;
+  let p = depart + n;
+  if (p > fin) p = exacte ? fin - (p - fin) : fin;
+  return Math.max(0, Math.min(fin, p));
+}
+
 export function plateauParDefaut(nbCases = 24): ReglagePlateau {
   const cases: CasePlateau[] = [];
   for (let i = 0; i < nbCases; i++) {
@@ -161,10 +175,10 @@ export function plateauParDefaut(nbCases = 24): ReglagePlateau {
     else if (i === nbCases - 1) type = 'arrivee';
     else if (i % 7 === 4) type = 'bonus';
     else if (i % 9 === 6) type = 'malus';
-    cases.push({ type, questionId: null, effet: type === 'bonus' ? 2 : type === 'malus' ? -2 : undefined });
+    cases.push({ type, questionId: null, effet: type === 'bonus' ? 2 : type === 'malus' ? -2 : undefined, difficulte: type === 'question' ? (i % 5 === 3 ? 'difficile' : i % 3 === 1 ? 'facile' : 'moyen') : undefined });
   }
   const equipes: Equipe[] = ['Rouge', 'Bleue', 'Jaune', 'Verte'].map((n, i) => ({ id: 'e' + (i + 1), nom: 'Équipe ' + n, couleur: COULEURS_EQUIPES[i] }));
-  return { colonnes: 8, cases, equipes: { actif: false, liste: equipes }, de: { actif: true, faces: 6 }, quiRepond: 'actif' };
+  return { colonnes: 8, cases, equipes: { actif: false, liste: equipes }, de: { actif: true, faces: 6 }, quiRepond: 'actif', objectif: { ...OBJECTIF_DEFAUT }, recompenses: structuredClone(RECOMPENSES_DEFAUT) };
 }
 
 /** Change la taille du plateau en gardant ce qui existe (la dernière case reste l'arrivée). */
@@ -276,6 +290,7 @@ export function normaliserQuiz(x: any): Quiz {
     }
     if (Array.isArray(y?.elements)) n.elements = y.elements.slice(0, 4).map((e: any) => str(e, 80));
     if (typeof y?.description === 'string') n.description = str(y.description, 1000);
+    if (estDifficulte(y?.difficulte)) n.difficulte = y.difficulte;
     n = adapterType(n, type);
     if (type === 'vraifaux' && Array.isArray(y?.reponses)) {
       const vrai = !!y.reponses[0]?.correcte;
@@ -290,7 +305,8 @@ export function normaliserQuiz(x: any): Quiz {
       type: ['depart', 'question', 'bonus', 'malus', 'vide', 'arrivee'].includes(c?.type) ? c.type : 'question',
       questionId: typeof c?.questionId === 'string' ? c.questionId : null,
       effet: Number.isFinite(c?.effet) ? Math.max(-20, Math.min(20, Math.round(c.effet))) : undefined,
-      libelle: typeof c?.libelle === 'string' ? c.libelle.slice(0, 40) : undefined
+      libelle: typeof c?.libelle === 'string' ? c.libelle.slice(0, 40) : undefined,
+      difficulte: estDifficulte(c?.difficulte) ? c.difficulte : undefined
     })) : d.cases;
     let pl: ReglagePlateau = {
       colonnes: Math.max(3, Math.min(14, Math.round(num(p.colonnes, d.colonnes)))),
@@ -302,7 +318,17 @@ export function normaliserQuiz(x: any): Quiz {
           : d.equipes.liste
       },
       de: { actif: p.de?.actif !== false, faces: Math.max(2, Math.min(20, Math.round(num(p.de?.faces, 6)))) },
-      quiRepond: p.quiRepond === 'tous' ? 'tous' : 'actif'
+      quiRepond: p.quiRepond === 'tous' ? 'tous' : 'actif',
+      objectif: {
+        type: ['arrivee', 'points', 'tours'].includes(p.objectif?.type) ? p.objectif.type : 'arrivee',
+        points: Math.max(100, Math.min(1000000, Math.round(num(p.objectif?.points, OBJECTIF_DEFAUT.points)))),
+        tours: Math.max(1, Math.min(200, Math.round(num(p.objectif?.tours, OBJECTIF_DEFAUT.tours)))),
+        arriveeExacte: !!p.objectif?.arriveeExacte
+      },
+      recompenses: Object.fromEntries((['facile', 'moyen', 'difficile'] as Difficulte[]).map((k) => [k, {
+        points: Math.max(0, Math.min(10, num(p.recompenses?.[k]?.points, RECOMPENSES_DEFAUT[k].points))),
+        cases: Math.max(0, Math.min(20, Math.round(num(p.recompenses?.[k]?.cases, RECOMPENSES_DEFAUT[k].cases))))
+      }])) as ReglagePlateau['recompenses']
     };
     pl = redimensionnerPlateau(pl, pl.cases.length);
     q.plateau = pl;

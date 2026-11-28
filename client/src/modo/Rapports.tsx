@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { appli } from '../lib/appli';
 import { T, erreur as texteErreur } from '../i18n';
 import { Confirmation } from '../composants/Modale';
+import { Icone } from '../composants/Icone';
 
 interface Props { fichier?: string; notifier: (t: string, type?: 'ok' | 'erreur') => void }
 
@@ -42,7 +43,7 @@ export function Rapports({ fichier, notifier }: Props) {
         {liste && !liste.length && <p className="px-2 font-bold text-gray-500">{T.rapports.aucun}</p>}
         {liste?.map((r) => (
           <button key={r.fichier} onClick={() => setChoisi(r.fichier)} className={'mb-1 w-full rounded-lg p-3 text-left ' + (choisi === r.fichier ? 'bg-k-violet text-white' : 'hover:bg-gray-100')}>
-            <div className="truncate font-black">{r.mode === 'plateau' ? '🎲 ' : ''}{r.quizTitre}</div>
+            <div className="truncate font-black">{r.mode === 'plateau' ? <Icone nom="de" className="mr-1.5 align-[-0.15em]" /> : null}{r.quizTitre}</div>
             <div className="text-xs font-bold opacity-75">{date(r.debut)} · {T.rapports.joueurs(r.nbJoueurs)}</div>
           </button>
         ))}
@@ -56,9 +57,9 @@ export function Rapports({ fichier, notifier }: Props) {
                 <h1 className="text-3xl font-black">{rapport.quizTitre}</h1>
                 <p className="font-bold text-gray-500">{date(rapport.debut)} · PIN {rapport.pin} · {T.rapports.joueurs(rapport.joueurs.length)}</p>
               </div>
-              <button className="btn btn-vert !py-2" onClick={() => csv(true)}>📊 {T.rapports.exporterCsv}</button>
-              {appli() && <button className="btn btn-gris !py-2" onClick={() => csv(false)}>📁 {T.rapports.montrerCsv}</button>}
-              <button className="btn btn-gris !py-2" onClick={() => setASupprimer(true)}>🗑</button>
+              <button className="btn btn-vert !py-2" onClick={() => csv(true)}><Icone nom="stats" /> {T.rapports.exporterCsv}</button>
+              {appli() && <button className="btn btn-gris !py-2" onClick={() => csv(false)}><Icone nom="dossier" /> {T.rapports.montrerCsv}</button>}
+              <button className="btn btn-gris !py-2" onClick={() => setASupprimer(true)} title={T.commun.supprimer}><Icone nom="corbeille" /></button>
             </div>
 
             <div className="mb-5 grid grid-cols-3 gap-4">
@@ -114,7 +115,7 @@ export function Rapports({ fichier, notifier }: Props) {
                         <tbody>
                           {q.reponses.map((r, k) => (
                             <tr key={k} className="border-t border-gray-50 font-bold">
-                              <td className="p-2 pl-11">{r.correcte === true ? '✅ ' : r.correcte === false ? '❌ ' : ''}{r.joueur}</td>
+                              <td className="p-2 pl-11">{r.correcte === true ? <Icone nom="coche" className="mr-1.5 text-[#26890c]" /> : r.correcte === false ? <Icone nom="croix" className="mr-1.5 text-[#e21b3c]" /> : null}{r.joueur}</td>
                               <td className="max-w-80 truncate">{texteReponse(r.reponse)}</td>
                               <td>{r.tempsMs != null ? (r.tempsMs / 1000).toFixed(1) + ' s' : '—'}</td>
                               <td className="pr-3">{r.points}</td>

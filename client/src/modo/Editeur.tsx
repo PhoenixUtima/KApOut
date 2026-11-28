@@ -14,13 +14,14 @@ import { Logo } from '../composants/Logo';
 import { Modale } from '../composants/Modale';
 import { bloc } from "../composants/Formes";
 import { EditeurQuestion } from './EditeurQuestion';
-import { EditeurPlateau } from './EditeurPlateau';
+import { EditeurPlateau, ChoixDifficulte } from './EditeurPlateau';
 import { ModaleIA } from './ModaleIA';
 import { ModaleMedia } from './ModaleMedia';
+import { Icone } from '../composants/Icone';
 
 interface Props { id: string; onRetour: () => void; onJouer: (id: string) => void; notifier: (t: string, type?: 'ok' | 'erreur') => void; onParametres: () => void }
 
-const ICONES: Record<TypeQuestion, string> = { quiz: '◆', vraifaux: '✓✗', texte: '⌨', curseur: '⟷', puzzle: '⇅', sondage: '📊', nuage: '☁', diapo: '▭' };
+const ICONES: Record<TypeQuestion, string> = { quiz: '◆', vraifaux: '✓✗', texte: '⌨', curseur: '⟷', puzzle: '⇅', sondage: '▥', nuage: '☁', diapo: '▭' };
 
 export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props) {
   const [quiz, setQuiz] = useState<Quiz | null>(null);
@@ -109,7 +110,7 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
           <div className="ml-2 flex rounded-lg bg-gray-100 p-1">
             {(['questions', 'plateau'] as const).map((o) => (
               <button key={o} onClick={() => setOnglet(o)} className={'rounded-md px-4 py-1 text-sm font-black ' + (onglet === o ? 'bg-white text-k-violet shadow' : 'text-gray-500')}>
-                {o === 'questions' ? T.editeur.questionsOnglet : '🎲 ' + T.editeur.plateau}
+                {o === 'questions' ? T.editeur.questionsOnglet : <><Icone nom="de" className="mr-1.5 align-[-0.15em]" />{T.editeur.plateau}</>}
               </button>
             ))}
           </div>
@@ -118,7 +119,7 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
         <span className={'text-sm font-bold ' + (etat === 'erreur' ? 'text-[#e21b3c]' : 'text-gray-400')}>
           {etat === 'ok' ? '✓ ' + T.commun.enregistre : etat === 'erreur' ? T.commun.erreur : T.commun.enregistrement}
         </span>
-        <button className="btn btn-gris !py-2" onClick={() => setIa(true)}>✨ {T.editeur.ia}</button>
+        <button className="btn btn-gris !py-2" onClick={() => setIa(true)}><Icone nom="etincelle" /> {T.editeur.ia}</button>
         <button className="btn btn-violet !py-2" onClick={() => sortir(() => onJouer(quiz.id))} title={incompletes ? T.modo.incompletes(incompletes) : undefined}>▶ {T.editeur.tester}</button>
         <button className="btn btn-vert !py-2" onClick={() => sortir(onRetour)}>{T.commun.enregistrer}</button>
       </header>
@@ -162,6 +163,11 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
                 </select>
               </Reglage>
             )}
+            {quiz.mode === 'plateau' && q.type !== 'diapo' && (
+              <Reglage titre={T.plateauEditeur.difficulteQuestion}>
+                <ChoixDifficulte valeur={q.difficulte || 'moyen'} onChange={(d) => majQuestion({ ...q, difficulte: d })} />
+              </Reglage>
+            )}
             {q.type === 'quiz' && (
               <Reglage titre={T.editeur.choix}>
                 <select className="champ" value={q.multiple ? '1' : '0'} onChange={(e) => majQuestion({ ...q, multiple: e.target.value === '1' })}>
@@ -180,7 +186,7 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
             )}
             <div className="mt-6 flex gap-2">
               <button className="btn btn-gris flex-1 !py-2 text-sm" onClick={() => dupliquer(sel)}>⧉ {T.commun.dupliquer}</button>
-              <button className="btn btn-gris flex-1 !py-2 text-sm" disabled={qs.length <= 1} onClick={() => supprimer(sel)}>🗑 {T.commun.supprimer}</button>
+              <button className="btn btn-gris flex-1 !py-2 text-sm" disabled={qs.length <= 1} onClick={() => supprimer(sel)}><Icone nom="corbeille" /> {T.commun.supprimer}</button>
             </div>
           </aside>
         </div>
@@ -277,7 +283,7 @@ function ModaleReglages({ ouverte, onFermer, quiz, modifier, notifier }: { ouver
             {(['classique', 'plateau'] as const).map((m) => (
               <button key={m} onClick={() => modifier((z) => ({ ...z, mode: m, plateau: m === 'plateau' ? z.plateau || plateauParDefaut() : z.plateau }))}
                 className={'rounded-xl border-2 p-3 text-left ' + (quiz.mode === m ? 'border-k-violet bg-k-violet/10' : 'border-gray-200 hover:border-gray-300')}>
-                <span className="block font-black">{m === 'plateau' ? '🎲 ' + T.modo.modePlateau : '⚡ ' + T.modo.modeClassique}</span>
+                <span className="block font-black">{m === 'plateau' ? <><Icone nom="de" className="mr-1.5 align-[-0.15em]" />{T.modo.modePlateau}</> : <><Icone nom="eclair" className="mr-1.5 align-[-0.15em]" />{T.modo.modeClassique}</>}</span>
                 <span className="text-xs font-bold text-gray-500">{m === 'plateau' ? T.editeur.modePlateauAide : T.editeur.modeClassiqueAide}</span>
               </button>
             ))}

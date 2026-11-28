@@ -1,8 +1,10 @@
-// Mode jeu de plateau : le plateau, les pions, et (dans l'appli) les commandes du modérateur.
+// Mode jeu de plateau : le plateau, les pions, l'objectif, et (dans l'appli) les commandes du modérateur.
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { caseApresDeplacement } from '@kapout/shared';
 import { T } from '../i18n';
-import { Plateau } from '../composants/Plateau';
+import { Plateau, Losanges } from '../composants/Plateau';
+import { Pion } from '../composants/Pion';
 import * as sons from '../lib/sons';
 import type { PropsEcran } from './Ecran';
 
@@ -12,6 +14,7 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
   const caseActive = actif ? pl.cases[actif.position] : null;
   const [roule, setRoule] = useState(false);
   const [faceAff, setFaceAff] = useState<number | null>(pl.de.valeur);
+  const [gagnantVu, setGagnantVu] = useState<string | null>(null);
 
   useEffect(() => {
     const f = ({ valeur, faces }: { valeur: number; faces: number }) => {
@@ -27,41 +30,64 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
     return () => { socket.off('hote:de', f); };
   }, [socket, son]);
   useEffect(() => { if (!roule) setFaceAff(pl.de.valeur); }, [pl.de.valeur]); // eslint-disable-line
+  useEffect(() => { if (pl.gagnant && son) sons.fanfare(); }, [pl.gagnant?.id]); // eslint-disable-line
 
-  const deplacer = (pos: number) => { if (controles && actif) socket.emit('hote:plateauDeplacer', { pionId: actif.id, position: pos }); };
   const nb = pl.cases.length;
-  const arrives = pl.pions.filter((p) => p.position === nb - 1);
-  const classes = [...pl.pions].sort((a, b) => b.position - a.position || b.score - a.score);
+  const deplacer = (pos: number) => { if (controles && actif) socket.emit('hote:plateauDeplacer', { pionId: actif.id, position: pos }); };
+  const avancer = (n: number) => actif && deplacer(caseApresDeplacement(actif.position, n, nb, pl.objectif.arriveeExacte));
+  const o = pl.objectif;
+  const texteObjectif = o.type === 'arrivee' ? T.plateau.objectifs.arrivee : o.type === 'points' ? T.plateau.objectifs.points(o.points) : T.plateau.objectifs.tours(o.tours);
+  const classes = [...pl.pions].sort((a, b) => (pl.gagnant ? (b.id === pl.gagnant.id ? 1 : 0) - (a.id === pl.gagnant.id ? 1 : 0) : 0)
+    || (o.type === 'arrivee' ? b.position - a.position || b.score - a.score : b.score - a.score || b.position - a.position));
+  const res = pl.dernierResultat && pl.dernierResultat.pion === pl.actif ? pl.dernierResultat : null;
+  const montrerGagnant = pl.gagnant && gagnantVu !== pl.gagnant.id;
 
   return (
-    <div className="flex min-h-0 flex-1 gap-[2vmin] p-[2vmin]">
+    <div className="relative flex min-h-0 flex-1 gap-[2vmin] p-[2vmin]">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center">
         <div className="w-full" style={{ maxWidth: `calc((100vh - 8vmin) * ${pl.colonnes} / ${Math.ceil(nb / pl.colonnes)})` }}>
-          <Plateau colonnes={pl.colonnes} cases={pl.cases} pions={pl.pions} actif={pl.actif}
-            onCase={controles ? deplacer : undefined} onPion={controles ? (id) => socket.emit('hote:plateauActif', id) : undefined} />
+          <div className="plateau-socle p-[1.4vmin]">
+            <Plateau colonnes={pl.colonnes} cases={pl.cases} pions={pl.pions} actif={pl.actif}
+              onCase={controles ? deplacer : undefined} onPion={controles ? (id) => socket.emit('hote:plateauActif', id) : undefined} />
+          </div>
         </div>
       </div>
 
-      <div className="defile flex w-[34vmin] min-w-[260px] shrink-0 flex-col gap-[1.5vmin] overflow-auto pb-20">
+      <div className="defile flex w-[34vmin] min-w-[270px] shrink-0 flex-col gap-[1.4vmin] overflow-auto pb-20">
+        <div className="panneau-sombre px-3 py-2">
+          <div className="text-[1.5vmin] font-black uppercase tracking-widest opacity-70">{T.plateau.objectif}</div>
+          <div className="text-[2.3vmin] font-black leading-tight">{texteObjectif}</div>
+          <div className="mt-1 flex flex-wrap gap-x-3 text-[1.6vmin] font-bold opacity-80">
+            <span>{T.plateau.tourN(pl.tour, o.type === 'tours' ? o.tours : undefined)}</span>
+            {o.arriveeExacte && <span>{T.plateau.exacte}</span>}
+          </div>
+        </div>
+
         {actif && (
-          <motion.div key={actif.id} initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="rounded-xl p-3 text-center shadow-lg" style={{ background: actif.couleur }}>
-            <div className="text-sm font-bold opacity-90">{T.plateau.tour('').replace(/ : $/, '')}</div>
-            <div className="truncate text-[3.4vmin] font-black texte-ombre">{actif.nom}</div>
-            <div className="text-sm font-bold">{T.plateau.caseN(actif.position + 1)} / {nb}</div>
+          <motion.div key={actif.id} initial={{ x: 30, opacity: 0 }} animate={{ x: 0, opacity: 1 }} className="panneau-couleur flex items-center gap-3 p-3" style={{ ['--c' as any]: actif.couleur }}>
+            <Pion couleur={actif.couleur} className="h-[8vmin] w-auto shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[1.5vmin] font-black uppercase tracking-widest opacity-85">{T.plateau.tour('').replace(/ : $/, '')}</div>
+              <div className="truncate text-[3.2vmin] font-black leading-none texte-ombre">{actif.nom}</div>
+              <div className="mt-1 flex items-center gap-2 text-[1.7vmin] font-bold">
+                {T.plateau.caseN(actif.position + 1)} / {nb}
+                {caseActive?.type === 'question' && caseActive.difficulte && <span className="bg-white/90 px-1.5 py-0.5"><Losanges d={caseActive.difficulte} taille="0.65em" /></span>}
+              </div>
+            </div>
           </motion.div>
         )}
 
         {pl.de.actif && (
-          <div className="flex items-center gap-3 rounded-xl bg-black/25 p-3">
+          <div className="panneau-sombre flex items-center gap-3 p-3">
             <motion.div animate={roule ? { rotate: [0, 90, 180, 270, 360] } : { rotate: 0 }} transition={{ repeat: roule ? Infinity : 0, duration: 0.4 }}
-              className="flex h-[9vmin] w-[9vmin] items-center justify-center rounded-xl bg-white text-[5vmin] font-black text-[#46178f] shadow-[0_5px_0_rgba(0,0,0,.3)]">
+              className="de flex h-[9vmin] w-[9vmin] shrink-0 items-center justify-center text-[5vmin] font-black">
               {faceAff ?? '?'}
             </motion.div>
             {controles && (
               <div className="flex flex-1 flex-col gap-2">
-                <button className="btn btn-blanc !py-2 text-sm" onClick={() => socket.emit('hote:plateauDe')} disabled={roule}>🎲 {T.plateau.lancerDe}</button>
+                <button className="btn btn-blanc !py-2 text-sm" onClick={() => socket.emit('hote:plateauDe')} disabled={roule}>{T.plateau.lancerDe}</button>
                 {pl.de.valeur && actif && !roule && (
-                  <button className="btn btn-vert !py-2 text-sm" onClick={() => deplacer(actif.position + pl.de.valeur!)}>{T.plateau.avancer(pl.de.valeur)}</button>
+                  <button className="btn btn-vert !py-2 text-sm" onClick={() => avancer(pl.de.valeur!)}>{T.plateau.avancer(pl.de.valeur)}</button>
                 )}
               </div>
             )}
@@ -69,44 +95,63 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
         )}
 
         {controles && actif && (
-          <div className="flex flex-col gap-2 rounded-xl bg-black/25 p-3">
+          <div className="panneau-sombre flex flex-col gap-2 p-3">
+            {res?.correcte && res.cases > 0 && (
+              <motion.button initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="btn btn-vert !py-2.5 text-sm" onClick={() => avancer(res.cases)}>
+                <Losanges d={res.difficulte} taille="0.6em" plein="#fff" vide="rgba(255,255,255,.3)" /> {T.plateau.recompense(res.cases)}
+              </motion.button>
+            )}
             <div className="flex gap-2">
               <button className="btn btn-noir flex-1 !py-2" title={T.plateau.reculer} onClick={() => deplacer(actif.position - 1)}>−1</button>
               <button className="btn btn-noir flex-1 !py-2" title={T.plateau.avancer1} onClick={() => deplacer(actif.position + 1)}>+1</button>
             </div>
             {caseActive && (caseActive.type === 'bonus' || caseActive.type === 'malus') && caseActive.effet ? (
-              <button className="btn btn-blanc !py-2 text-sm" onClick={() => deplacer(actif.position + caseActive.effet!)}>
+              <button className="btn btn-blanc !py-2 text-sm" onClick={() => (caseActive.effet! > 0 ? avancer(caseActive.effet!) : deplacer(actif.position + caseActive.effet!))}>
                 {caseActive.type === 'bonus' ? T.plateau.bonus(caseActive.effet) : T.plateau.malus(caseActive.effet)} · {T.plateau.appliquer}
               </button>
             ) : null}
-            <button className="btn btn-blanc py-3 text-base" onClick={() => socket.emit('hote:plateauQuestion', {})}>❓ {caseActive?.aQuestion ? T.plateau.poserQuestion : T.plateau.questionHasard}</button>
-            <button className="btn btn-violet !py-2 text-sm" onClick={() => socket.emit('hote:plateauTourSuivant')}>{T.plateau.tourSuivant} ➜</button>
+            <button className="btn btn-blanc py-3 text-base" onClick={() => socket.emit('hote:plateauQuestion', {})}>{caseActive?.aQuestion ? T.plateau.poserQuestion : T.plateau.questionHasard}</button>
+            <button className="btn btn-violet !py-2 text-sm" onClick={() => socket.emit('hote:plateauTourSuivant')}>{T.plateau.tourSuivant} →</button>
             <p className="text-xs font-bold opacity-75">{T.plateau.deplacerAide}. {T.plateau.choisirPion}.</p>
           </div>
         )}
 
-        <AnimatePresence>
-          {arrives.map((p) => (
-            <motion.div key={p.id} initial={{ scale: 0 }} animate={{ scale: 1 }} className="rounded-xl bg-[#ffcc1f] p-2 text-center font-black text-[#46178f]">🏆 {p.nom} {T.plateau.arrive}</motion.div>
-          ))}
-        </AnimatePresence>
-
-        <div className="rounded-xl bg-black/25 p-3">
-          <div className="mb-2 text-sm font-black opacity-80">{T.ecran.classement}</div>
+        <div className="panneau-sombre p-3">
+          <div className="mb-2 text-[1.5vmin] font-black uppercase tracking-widest opacity-70">{T.ecran.classement}</div>
           {classes.slice(0, 12).map((p, i) => (
             <motion.button layout key={p.id} disabled={!controles} onClick={() => socket.emit('hote:plateauActif', p.id)}
-              className={'mb-1 flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left font-bold ' + (p.id === pl.actif ? 'bg-white/25' : 'hover:bg-white/10') + (controles ? '' : ' !cursor-default')}>
+              className={'mb-1 flex w-full items-center gap-2 px-2 py-1 text-left font-bold ' + (p.id === pl.actif ? 'bg-white/20' : 'hover:bg-white/10') + (controles ? '' : ' !cursor-default')}>
               <span className="w-5 text-sm opacity-80">{i + 1}</span>
-              <span className="h-4 w-4 shrink-0 rounded-full border-2 border-white" style={{ background: p.couleur }} />
+              <Pion couleur={p.couleur} className="h-6 w-auto shrink-0" />
               <span className="flex-1 truncate">{p.nom}{p.membres != null ? ` (${p.membres})` : ''}</span>
               <span className="text-xs opacity-80">{T.plateau.caseN(p.position + 1)}</span>
-              <span className="w-12 text-right text-sm tabular-nums">{p.score}</span>
+              <span className="w-14 text-right text-sm tabular-nums">{p.score}</span>
             </motion.button>
           ))}
           {!pl.pions.length && <p className="text-sm opacity-70">{T.ecran.personne}</p>}
         </div>
         <p className="text-center text-xs font-bold opacity-60">{pl.quiRepond === 'tous' ? T.plateau.tousRepondent : T.plateau.actifRepond}</p>
       </div>
+
+      {/* objectif atteint */}
+      <AnimatePresence>
+        {montrerGagnant && pl.gagnant && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-30 flex items-center justify-center bg-black/55">
+            <motion.div initial={{ scale: 0.6, rotate: -3 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 200, damping: 14 }}
+              className="panneau-couleur flex flex-col items-center gap-3 px-[6vmin] py-[4vmin] text-center" style={{ ['--c' as any]: pl.gagnant.couleur }}>
+              <motion.div animate={{ y: [0, -14, 0] }} transition={{ repeat: Infinity, duration: 0.9 }}><Pion couleur={pl.gagnant.couleur} className="h-[22vmin] w-auto" /></motion.div>
+              <div className="text-[6vmin] font-black leading-none texte-ombre">{pl.gagnant.nom}</div>
+              <div className="text-[3vmin] font-black">{T.plateau.gagne}</div>
+              {controles && (
+                <div className="mt-2 flex gap-3">
+                  <button className="btn btn-blanc text-lg" onClick={() => socket.emit('hote:terminer')}>{T.plateau.voirPodium}</button>
+                  <button className="btn btn-noir text-lg" onClick={() => setGagnantVu(pl.gagnant!.id)}>{T.plateau.continuer}</button>
+                </div>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

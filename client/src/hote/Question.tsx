@@ -2,9 +2,12 @@ import { motion } from 'framer-motion';
 import type { QuestionPublique } from '@kapout/shared';
 import { useRestant } from '../lib/horloge';
 import { T } from '../i18n';
+import type { Difficulte } from '@kapout/shared';
+import { Losanges, COULEUR_DIFFICULTE } from '../composants/Plateau';
 import { MediaVue } from '../composants/MediaVue';
 import { IconeForme, bloc } from '../composants/Formes';
 import { CompteARebours, type PropsEcran } from './Ecran';
+import { Icone } from '../composants/Icone';
 
 export function BandeauQuestion({ q, petit = false }: { q: QuestionPublique; petit?: boolean }) {
   return (
@@ -14,9 +17,10 @@ export function BandeauQuestion({ q, petit = false }: { q: QuestionPublique; pet
   );
 }
 
-function Badges({ q }: { q: QuestionPublique }) {
+function Badges({ q, difficulte }: { q: QuestionPublique; difficulte?: Difficulte | null }) {
   return (
     <div className="flex justify-center gap-3">
+      {difficulte && <span className="badge-angle flex items-center gap-2 bg-white px-4 py-1 text-[2.2vmin] font-black" style={{ color: COULEUR_DIFFICULTE[difficulte] }}><Losanges d={difficulte} taille="0.7em" />{T.difficultes[difficulte]}</span>}
       <span className="rounded-full bg-black/30 px-4 py-1 text-[2.2vmin] font-black">{T.types[q.type]}</span>
       {q.points === 'double' && <motion.span initial={{ scale: 0 }} animate={{ scale: [0, 1.3, 1] }} className="rounded-full bg-[#ffcc1f] px-4 py-1 text-[2.2vmin] font-black text-[#46178f]">×2 {T.ecran.pointsDoubles}</motion.span>}
       {q.points === 'aucun' && q.type !== 'diapo' && <span className="rounded-full bg-black/30 px-4 py-1 text-[2.2vmin] font-black">{T.ecran.sansPoints}</span>}
@@ -46,7 +50,7 @@ export function Annonce({ vue, son }: PropsEcran) {
         className="w-full max-w-[90vw] rounded-xl bg-white px-[4vmin] py-[4vmin] text-center text-[#333] shadow-[0_10px_0_rgba(0,0,0,.25)]">
         <h1 className="text-[6vmin] font-black leading-tight">{q.texte}</h1>
       </motion.div>
-      <Badges q={q} />
+      <Badges q={q} difficulte={vue.plateau?.difficulteEnCours} />
       <div className="h-[1.6vmin] w-[60vw] overflow-hidden rounded-full bg-black/30">
         <div className="h-full rounded-full bg-white transition-[width] duration-100 ease-linear" style={{ width: `${restant != null ? (restant / duree) * 100 : 0}%` }} />
       </div>
@@ -86,8 +90,8 @@ export function Reponses({ vue, socket, son }: PropsEcran) {
 /** Indication au centre pour les types sans blocs */
 function InfoType({ q, compact = false }: { q: QuestionPublique; compact?: boolean }) {
   const cls = compact ? 'text-[2.6vmin]' : 'text-[3.6vmin]';
-  if (q.type === 'texte') return <p className={'rounded-xl bg-black/25 px-6 py-4 text-center font-black ' + cls}>⌨️ {T.ecran.tapezTel}</p>;
-  if (q.type === 'nuage') return <p className={'rounded-xl bg-black/25 px-6 py-4 text-center font-black ' + cls}>☁️ {T.ecran.motsTel}</p>;
+  if (q.type === 'texte') return <p className={'rounded-xl bg-black/25 px-6 py-4 text-center font-black ' + cls}><Icone nom="clavier" className="mr-2 align-[-0.15em]" />{T.ecran.tapezTel}</p>;
+  if (q.type === 'nuage') return <p className={'rounded-xl bg-black/25 px-6 py-4 text-center font-black ' + cls}><Icone nom="nuage" className="mr-2 align-[-0.15em]" />{T.ecran.motsTel}</p>;
   if (q.type === 'curseur' && q.curseur) {
     const c = q.curseur;
     return (

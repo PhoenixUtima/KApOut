@@ -111,8 +111,14 @@ export const fr = {
     bonne: 'Bonne réponse !', mauvaise: 'Mauvaise réponse', depart: 'Départ', arrivee: 'Arrivée',
     bonus: (n: number) => `Bonus : avancer de ${n}`, malus: (n: number) => `Malus : reculer de ${-n}`, vide: 'Case libre',
     appliquer: 'Appliquer', reculer: 'Reculer d’une case', avancer1: 'Avancer d’une case', arrive: 'est arrivé(e) !',
-    caseN: (n: number) => `Case ${n}`, tousRepondent: 'Tout le monde répond', actifRepond: 'Seul le pion actif répond'
+    caseN: (n: number) => `Case ${n}`, tousRepondent: 'Tout le monde répond', actifRepond: 'Seul le pion actif répond',
+    objectif: 'Objectif', objectifs: { arrivee: 'Premier à l’arrivée', points: (n: number) => `Premier à ${n.toLocaleString('fr-FR')} pts`, tours: (n: number) => `Meilleur score après ${n} tours` },
+    exacte: 'arrivée exacte', tourN: (n: number, max?: number) => max ? `Tour ${Math.min(n, max)} / ${max}` : `Tour ${n}`,
+    gagne: 'remporte la partie !', voirPodium: 'Voir le podium', continuer: 'Continuer à jouer',
+    recompense: (n: number) => `Récompense : avancer de ${n}`, points: (x: number) => `points ×${x.toLocaleString('fr-FR')}`,
+    difficulte: 'Difficulté', gagnant: (n: string) => `${n} a gagné !`
   },
+  difficultes: { facile: 'Facile', moyen: 'Moyenne', difficile: 'Difficile' },
 
   /* ---------- espace modérateur ---------- */
   modo: {
@@ -160,6 +166,12 @@ export const fr = {
     ajouterEquipe: 'Ajouter une équipe', de: 'Dé virtuel', faces: 'Faces du dé', quiRepond: 'Qui répond à la question d’une case ?',
     remplir: 'Attacher les questions dans l’ordre', vider: 'Détacher toutes les questions',
     cliquerCase: 'Clique sur une case pour la régler',
+    difficulte: 'Difficulté de la case', difficulteAide: 'Sans question attachée, la case pioche d’abord parmi les questions de ce niveau.',
+    objectif: 'Objectif pour gagner', objectifType: { arrivee: 'Arriver le premier sur la dernière case', points: 'Atteindre un nombre de points', tours: 'Meilleur score après un nombre de tours' },
+    pointsCible: 'Points à atteindre', toursMax: 'Nombre de tours', exacte: 'Il faut tomber pile sur l’arrivée (le surplus fait reculer)',
+    recompenses: 'Récompense d’une bonne réponse', multiplicateur: 'Points ×', casesGagnees: 'Cases +',
+    recompensesAide: 'Les points de la question sont multipliés selon la difficulté de la case. « Cases + » propose d’avancer le pion d’autant.',
+    toutesCases: 'Mettre toutes les cases question en :', difficulteQuestion: 'Difficulté (jeu de plateau)',
     types: { depart: 'Départ', question: 'Question', bonus: 'Bonus', malus: 'Malus', vide: 'Case libre', arrivee: 'Arrivée' }
   },
   ia: {

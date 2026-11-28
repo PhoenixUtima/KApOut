@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   pointsReponse, bonusSerie, estCorrecte, nettoyerReponse, normaliserTexte, idYoutube, normaliserQuiz,
-  nouvelleQuestion, adapterType, positionCase, redimensionnerPlateau, plateauParDefaut, pseudoInjurieux, problemesQuestion,
+  nouvelleQuestion, adapterType, positionCase, redimensionnerPlateau, plateauParDefaut, pseudoInjurieux, problemesQuestion, caseApresDeplacement, OBJECTIF_DEFAUT, RECOMPENSES_DEFAUT,
   type Question
 } from '@kapout/shared';
 
@@ -136,3 +136,32 @@ describe('pseudos', () => {
     expect(pseudoInjurieux('banane', ['banane'])).toBe(true);
   });
 });
+
+describe('jeu de plateau : objectif, difficulté, récompenses', () => {
+  it('déplacement borné ou avec rebond (arrivée exacte)', () => {
+    expect(caseApresDeplacement(5, 3, 12, false)).toBe(8);
+    expect(caseApresDeplacement(9, 5, 12, false)).toBe(11);
+    expect(caseApresDeplacement(9, 2, 12, true)).toBe(11);
+    expect(caseApresDeplacement(9, 5, 12, true)).toBe(8); // 11 puis recule de 3
+    expect(caseApresDeplacement(1, -4, 12, false)).toBe(0);
+  });
+  it('plateau par défaut : cases question avec difficulté, objectif et récompenses', () => {
+    const p = plateauParDefaut(24);
+    expect(p.cases.filter((c) => c.type === 'question').every((c) => c.difficulte)).toBe(true);
+    expect(p.objectif).toEqual(OBJECTIF_DEFAUT);
+    expect(p.recompenses).toEqual(RECOMPENSES_DEFAUT);
+  });
+  it('normalisation : valeurs invalides ou absentes remplacées', () => {
+    const q = normaliserQuiz({ titre: 'x', mode: 'plateau', questions: [], plateau: { colonnes: 6,
+      cases: [{ type: 'depart' }, { type: 'question', difficulte: 'impossible' }, { type: 'question', difficulte: 'difficile' }, { type: 'question' }, { type: 'bonus', effet: 2 }, { type: 'arrivee' }],
+      objectif: { type: 'nimporte', points: -5 }, recompenses: { facile: { points: 'a', cases: 99 } } } });
+    expect(q.plateau!.cases[1].difficulte ?? 'moyen').toBe('moyen'); // invalide : niveau moyen par défaut
+    expect(q.plateau!.cases[2].difficulte).toBe('difficile');
+    expect(['arrivee', 'points', 'tours']).toContain(q.plateau!.objectif.type);
+    expect(q.plateau!.objectif.points).toBeGreaterThan(0);
+    expect(q.plateau!.recompenses.facile.cases).toBeLessThanOrEqual(20);
+    expect(Number.isFinite(q.plateau!.recompenses.facile.points)).toBe(true);
+    expect(q.plateau!.recompenses.difficile).toEqual(RECOMPENSES_DEFAUT.difficile);
+  });
+});
+

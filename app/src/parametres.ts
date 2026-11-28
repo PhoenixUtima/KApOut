@@ -24,7 +24,7 @@ export const PARAMS_DEFAUT: Parametres = {
 };
 
 export function lireParams(fichier: string): Parametres {
-  try { return nettoyerParams({ ...PARAMS_DEFAUT, ...JSON.parse(fs.readFileSync(fichier, 'utf8')) }); }
+  try { return nettoyerParams({ ...PARAMS_DEFAUT, ...JSON.parse(fs.readFileSync(fichier, 'utf8').replace(/^\uFEFF/, '')) }); }
   catch { return { ...PARAMS_DEFAUT }; }
 }
 

@@ -16,6 +16,7 @@ import { TableauBord } from './TableauBord';
 import { Editeur } from './Editeur';
 import { Rapports } from './Rapports';
 import { Parametres } from './Parametres';
+import { Icone } from '../composants/Icone';
 
 export type Page = { nom: 'accueil' } | { nom: 'editeur'; id: string } | { nom: 'rapports'; fichier?: string } | { nom: 'parametres' } | { nom: 'jeu' };
 
@@ -92,7 +93,7 @@ export default function Modo() {
             {onglet('parametres', T.modo.parametres)}
           </nav>
           <div className="flex-1" />
-          {appli() && <button className="btn btn-noir !py-2 text-sm" onClick={() => appli()!.projection[projection ? 'fermer' : 'ouvrir']()}>🖥 {projection ? T.ecran.fermerProjection : T.ecran.projection}</button>}
+          {appli() && <button className="btn btn-noir !py-2 text-sm" onClick={() => appli()!.projection[projection ? 'fermer' : 'ouvrir']()}><Icone nom="ecran" /> {projection ? T.ecran.fermerProjection : T.ecran.projection}</button>}
           <BoutonPleinEcran />
           {appli() && <button className="btn btn-noir !py-2 text-sm" onClick={() => appli()!.quitter()}>{T.modo.quitter}</button>}
         </header>

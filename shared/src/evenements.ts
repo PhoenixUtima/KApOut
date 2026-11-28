@@ -1,7 +1,7 @@
 // KApOut — événements Socket.IO (liste typée, partagée entre serveur et interfaces).
 // Principe : le serveur fait autorité. Il envoie à chacun une « vue » complète de ce qu'il doit afficher
 // (événement `etat`), recalculée à chaque changement. Une reconnexion = on renvoie la vue, rien d'autre.
-import type { Media, ModeJeu, Points, TypeQuestion, TypeCase, Equipe } from './types';
+import type { Media, ModeJeu, Points, TypeQuestion, TypeCase, Equipe, Difficulte, ObjectifPlateau } from './types';
 import type { ReponseJoueur } from './regles';
 
 export type Phase =
@@ -54,13 +54,21 @@ export interface PionPlateau { id: string; nom: string; couleur: string; positio
 
 export interface EtatPlateau {
   colonnes: number;
-  cases: { type: TypeCase; effet?: number; libelle?: string; aQuestion: boolean }[];
+  cases: { type: TypeCase; effet?: number; libelle?: string; aQuestion: boolean; difficulte?: Difficulte }[];
   pions: PionPlateau[];
   actif: string | null;          // pion dont c'est le tour
   de: { actif: boolean; faces: number; valeur: number | null; lancement: number };
   quiRepond: 'actif' | 'tous';
   equipes: boolean;
-  dernierResultat?: { pion: string; correcte: boolean | null } | null;
+  /** résultat de la dernière question : difficulté jouée et cases gagnées (à appliquer par l'animateur) */
+  dernierResultat?: { pion: string; correcte: boolean | null; difficulte: Difficulte; cases: number } | null;
+  objectif: ObjectifPlateau;
+  recompenses: Record<Difficulte, { points: number; cases: number }>;
+  tour: number;                  // numéro du tour de table (commence à 1)
+  /** objectif atteint : le gagnant (la partie peut continuer si l'animateur le souhaite) */
+  gagnant: { id: string; nom: string; couleur: string } | null;
+  /** difficulté de la question en cours (null hors question) */
+  difficulteEnCours: Difficulte | null;
 }
 
 export interface OptionsPartie {
@@ -112,7 +120,7 @@ export interface VueJoueur {
     correcte: boolean | null; points: number; bonus: number; serie: number;
     repondu: boolean; ecartAvecSuivant?: number | null; rangSuivant?: number | null;
   } | null;
-  plateau?: { position: number; nbCases: number; actif: boolean; nomActif?: string } | null;
+  plateau?: { position: number; nbCases: number; actif: boolean; nomActif?: string; gagnant?: string | null; difficulte?: Difficulte | null } | null;
   exclu?: boolean;
 }
 

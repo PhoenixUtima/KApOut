@@ -3,6 +3,7 @@ import { motion, animate } from 'framer-motion';
 import type { LigneClassement } from '@kapout/shared';
 import { T } from '../i18n';
 import type { PropsEcran } from './Ecran';
+import { Icone } from '../composants/Icone';
 
 export function Classement({ vue }: PropsEcran) {
   const lignes = vue.classement || [];
@@ -37,7 +38,7 @@ function Ligne({ l, rang, premier, animerScore }: { l: LigneClassement; rang: nu
       <span className="w-[6vmin] text-center">{rang}</span>
       <span className="flex-1 truncate">{l.nom}</span>
       {animerScore && monte && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className="text-[2.8vmin] text-[#66bf39]">▲</motion.span>}
-      {(l.serie || 0) >= 2 && <span className="text-[2.6vmin]" title={T.joueur.serie(l.serie!)}>🔥{l.serie}</span>}
+      {(l.serie || 0) >= 2 && <span className="text-[2.6vmin]" title={T.joueur.serie(l.serie!)}><Icone nom="flamme" />{l.serie}</span>}
       <span className="tabular-nums">{score}</span>
     </motion.div>
   );

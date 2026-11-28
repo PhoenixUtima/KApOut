@@ -1,8 +1,9 @@
 // Onglet « Plateau » de l'éditeur : taille, cases (type, question attachée, bonus/malus), équipes, dé.
 import { useState } from 'react';
-import { type Quiz, type TypeCase, type ReglagePlateau, redimensionnerPlateau, COULEURS_EQUIPES, nouvelId } from '@kapout/shared';
+import { type Quiz, type TypeCase, type ReglagePlateau, type Difficulte, DIFFICULTES, redimensionnerPlateau, COULEURS_EQUIPES, nouvelId } from '@kapout/shared';
 import { T } from '../i18n';
-import { Plateau } from '../composants/Plateau';
+import { Plateau, Losanges, COULEUR_DIFFICULTE } from '../composants/Plateau';
+import { Icone } from '../composants/Icone';
 
 interface Props { quiz: Quiz; modifier: (f: (q: Quiz) => Quiz) => void }
 const TYPES: TypeCase[] = ['depart', 'question', 'bonus', 'malus', 'vide', 'arrivee'];
@@ -23,7 +24,7 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
         <p className="text-sm font-bold opacity-80">{T.plateauEditeur.cliquerCase}</p>
         <div className="w-full max-w-5xl">
           <Plateau colonnes={pl.colonnes} selection={sel} onCase={setSel}
-            cases={pl.cases.map((x) => ({ type: x.type, effet: x.effet, libelle: x.libelle, aQuestion: !!x.questionId }))} />
+            cases={pl.cases.map((x) => ({ type: x.type, effet: x.effet, libelle: x.libelle, aQuestion: !!x.questionId, difficulte: x.type === 'question' ? x.difficulte || 'moyen' : undefined }))} />
         </div>
       </section>
 
@@ -43,6 +44,13 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
                   onChange={(e) => { const v = Math.max(1, Math.min(20, +e.target.value || 1)); majCase(sel, { effet: c.type === 'malus' ? -v : v }); }} />
               </>
             )}
+            {c.type === 'question' && (
+              <>
+                <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.difficulte}</label>
+                <ChoixDifficulte valeur={c.difficulte || 'moyen'} onChange={(d) => majCase(sel, { difficulte: d })} />
+                <p className="mb-3 mt-1 text-xs font-bold text-gray-400">{T.plateauEditeur.difficulteAide}</p>
+              </>
+            )}
             {c.type !== 'vide' && (
               <>
                 <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.question}</label>
@@ -54,9 +62,53 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
             )}
             <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.libelle}</label>
             <input className="champ" maxLength={40} value={c.libelle || ''} onChange={(e) => majCase(sel, { libelle: e.target.value || undefined })} />
-            {c.questionId && <p className="mt-2 truncate text-xs font-bold text-gray-500">❓ {titreQ(c.questionId)}</p>}
+            {c.questionId && <p className="mt-2 truncate text-xs font-bold text-gray-500"><Icone nom="question" className="mr-1 align-[-0.15em]" />{titreQ(c.questionId)}</p>}
           </div>
         ) : null}
+
+        <Bloc titre={T.plateauEditeur.objectif}>
+          <div className="flex flex-col gap-1.5">
+            {(['arrivee', 'points', 'tours'] as const).map((t) => (
+              <label key={t} className={'flex cursor-pointer items-center gap-2 border-2 px-2.5 py-2 text-sm font-bold ' + (pl.objectif.type === t ? 'border-k-violet bg-k-violet/5' : 'border-gray-200')}>
+                <input type="radio" name="objectif" checked={pl.objectif.type === t} onChange={() => maj((p) => ({ ...p, objectif: { ...p.objectif, type: t } }))} />
+                {T.plateauEditeur.objectifType[t]}
+              </label>
+            ))}
+          </div>
+          {pl.objectif.type === 'points' && (
+            <label className="mt-2 flex items-center justify-between gap-2 text-sm font-bold">{T.plateauEditeur.pointsCible}
+              <input type="number" min={100} step={500} className="champ !w-28" value={pl.objectif.points} onChange={(e) => maj((p) => ({ ...p, objectif: { ...p.objectif, points: Math.max(100, +e.target.value || 100) } }))} /></label>
+          )}
+          {pl.objectif.type === 'tours' && (
+            <label className="mt-2 flex items-center justify-between gap-2 text-sm font-bold">{T.plateauEditeur.toursMax}
+              <input type="number" min={1} max={200} className="champ !w-28" value={pl.objectif.tours} onChange={(e) => maj((p) => ({ ...p, objectif: { ...p.objectif, tours: Math.max(1, Math.min(200, +e.target.value || 1)) } }))} /></label>
+          )}
+          <label className="mt-2 flex items-start gap-2 text-sm font-bold"><input type="checkbox" className="mt-0.5" checked={pl.objectif.arriveeExacte} onChange={(e) => maj((p) => ({ ...p, objectif: { ...p.objectif, arriveeExacte: e.target.checked } }))} /> {T.plateauEditeur.exacte}</label>
+        </Bloc>
+
+        <Bloc titre={T.plateauEditeur.recompenses}>
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs text-gray-500"><th></th><th className="pb-1">{T.plateauEditeur.multiplicateur}</th><th className="pb-1">{T.plateauEditeur.casesGagnees}</th></tr></thead>
+            <tbody>
+              {DIFFICULTES.map((d) => (
+                <tr key={d}>
+                  <td className="py-1 pr-2 font-black" style={{ color: COULEUR_DIFFICULTE[d] }}><span className="mr-1.5"><Losanges d={d} taille="0.55em" /></span>{T.difficultes[d]}</td>
+                  <td className="py-1 pr-2"><input type="number" min={0} max={10} step={0.5} className="champ !px-2 !py-1" value={pl.recompenses[d].points}
+                    onChange={(e) => maj((p) => ({ ...p, recompenses: { ...p.recompenses, [d]: { ...p.recompenses[d], points: Math.max(0, Math.min(10, +e.target.value || 0)) } } }))} /></td>
+                  <td className="py-1"><input type="number" min={0} max={20} className="champ !px-2 !py-1" value={pl.recompenses[d].cases}
+                    onChange={(e) => maj((p) => ({ ...p, recompenses: { ...p.recompenses, [d]: { ...p.recompenses[d], cases: Math.max(0, Math.min(20, Math.round(+e.target.value || 0))) } } }))} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-1 text-xs font-bold text-gray-400">{T.plateauEditeur.recompensesAide}</p>
+          <div className="mt-2 text-xs font-black text-gray-500">{T.plateauEditeur.toutesCases}</div>
+          <div className="mt-1 flex gap-1.5">
+            {DIFFICULTES.map((d) => (
+              <button key={d} className="btn btn-gris flex-1 !px-1 !py-1 text-xs" onClick={() => maj((p) => ({ ...p, cases: p.cases.map((x) => (x.type === 'question' ? { ...x, difficulte: d } : x)) }))}>{T.difficultes[d]}</button>
+            ))}
+          </div>
+        </Bloc>
 
         <Bloc titre={T.plateauEditeur.taille}>
           <div className="flex items-center gap-2">
@@ -111,6 +163,21 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
           )}
         </Bloc>
       </aside>
+    </div>
+  );
+}
+
+export function ChoixDifficulte({ valeur, onChange }: { valeur: Difficulte; onChange: (d: Difficulte) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-1">
+      {DIFFICULTES.map((d) => (
+        <button key={d} type="button" onClick={() => onChange(d)}
+          className={'flex flex-col items-center gap-1 border-2 px-1 py-1.5 text-xs font-black ' + (valeur === d ? 'text-white' : 'border-gray-200 bg-white text-gray-600')}
+          style={valeur === d ? { background: COULEUR_DIFFICULTE[d], borderColor: COULEUR_DIFFICULTE[d] } : undefined}>
+          <Losanges d={d} taille="0.6em" plein={valeur === d ? '#fff' : undefined} vide={valeur === d ? 'rgba(255,255,255,.35)' : 'rgba(0,0,0,.12)'} />
+          {T.difficultes[d]}
+        </button>
+      ))}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { appli, type EtatTunnel, type ParamsAppli } from '../lib/appli';
 import { reglerVolume, revelation } from '../lib/sons';
 import { T, erreur as texteErreur } from '../i18n';
+import { Icone } from '../composants/Icone';
 
 interface Props { notifier: (t: string, type?: 'ok' | 'erreur') => void }
 interface ParamsServeur { filtrePseudos: boolean; motsInterdits: string[]; geminiCle: string; aCleGemini: boolean; geminiModele: string; adresseIP: string; volume: number }
@@ -70,7 +71,7 @@ export function Parametres({ notifier }: Props) {
           )}
           {a && (
             <Ligne label={T.parametres.pareFeu} aide={T.parametres.pareFeuAide}>
-              <button className="btn btn-gris !py-2" onClick={async () => notifier((await a.pareFeu()) ? T.parametres.pareFeuOk : T.parametres.pareFeuKo, 'ok')}>🛡 {T.parametres.pareFeu.split(' ')[0]}</button>
+              <button className="btn btn-gris !py-2" onClick={async () => notifier((await a.pareFeu()) ? T.parametres.pareFeuOk : T.parametres.pareFeuKo, 'ok')}><Icone nom="bouclier" /> {T.parametres.pareFeu.split(' ')[0]}</button>
             </Ligne>
           )}
           {a && tunnel && (
@@ -95,7 +96,7 @@ export function Parametres({ notifier }: Props) {
             <Ligne label={T.parametres.dossier} aide={T.parametres.donneesAide}>
               <div className="mb-2 break-all rounded-lg bg-gray-50 p-2 font-mono text-sm">{pa.dossier}</div>
               <div className="flex flex-wrap gap-2">
-                <button className="btn btn-gris !py-2 text-sm" onClick={() => a.donnees.ouvrir()}>📁 {T.parametres.ouvrirDossier}</button>
+                <button className="btn btn-gris !py-2 text-sm" onClick={() => a.donnees.ouvrir()}><Icone nom="dossier" /> {T.parametres.ouvrirDossier}</button>
                 <button className="btn btn-gris !py-2 text-sm" onClick={async () => { const d = await a.donnees.choisir(); if (d) { setPa({ ...pa, dossier: d, dossierPerso: true }); notifier(T.commun.enregistre); } }}>{T.parametres.choisirDossier}</button>
                 {pa.dossierPerso && <button className="btn btn-gris !py-2 text-sm" onClick={async () => { const d = await a.donnees.defaut(); setPa({ ...pa, dossier: d, dossierPerso: false }); notifier(T.commun.enregistre); }}>{T.parametres.dossierDefaut}</button>}
               </div>
@@ -123,7 +124,7 @@ export function Parametres({ notifier }: Props) {
                   onFocus={() => { if (cle.startsWith('••••')) setCle(''); }} />
                 <button className="btn btn-violet !py-2" disabled={cle.startsWith('••••')} onClick={async () => { await majServeur({ geminiCle: cle }); charger(); }}>{T.commun.enregistrer}</button>
               </div>
-              <a className="btn btn-lien mt-1 text-sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">🔑 {T.parametres.obtenirCle} ↗</a>
+              <a className="btn btn-lien mt-1 text-sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer"><Icone nom="cle" /> {T.parametres.obtenirCle} <Icone nom="externe" taille="0.9em" /></a>
             </Ligne>
             <Ligne label={T.parametres.modele}>
               <input className="champ !w-64 font-mono" defaultValue={ps.geminiModele} placeholder="gemini-flash-latest"

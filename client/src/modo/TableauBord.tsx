@@ -6,6 +6,7 @@ import { api, urlMedia } from '../lib/api';
 import { appli } from '../lib/appli';
 import { T, erreur as texteErreur } from '../i18n';
 import { Confirmation } from '../composants/Modale';
+import { Icone } from '../composants/Icone';
 
 interface Props { onModifier: (id: string) => void; onJouer: (id: string) => void; notifier: (t: string, type?: 'ok' | 'erreur') => void }
 
@@ -54,16 +55,16 @@ export function TableauBord({ onModifier, onJouer, notifier }: Props) {
         <div className="mb-6 flex flex-wrap items-center gap-3">
           <h1 className="mr-auto whitespace-nowrap text-3xl font-black text-k-violet">{T.modo.mesQuiz}</h1>
           <input className="champ !w-56" placeholder={T.modo.rechercher} value={recherche} onChange={(e) => setRecherche(e.target.value)} />
-          <button className="btn btn-gris" onClick={() => fichier.current?.click()}>⬆ {T.modo.importer}</button>
-          {appli() && <button className="btn btn-gris" title={T.modo.ouvrirDossier} onClick={() => appli()!.donnees.ouvrir()}>📁</button>}
-          <button className="btn btn-violet" onClick={() => creer('plateau')}>🎲 {T.modo.nouveauPlateau}</button>
+          <button className="btn btn-gris" onClick={() => fichier.current?.click()}><Icone nom="importer" /> {T.modo.importer}</button>
+          {appli() && <button className="btn btn-gris" title={T.modo.ouvrirDossier} onClick={() => appli()!.donnees.ouvrir()}><Icone nom="dossier" /></button>}
+          <button className="btn btn-violet" onClick={() => creer('plateau')}><Icone nom="de" /> {T.modo.nouveauPlateau}</button>
           <button className="btn btn-vert" onClick={() => creer('classique')}>＋ {T.modo.nouveauQuiz}</button>
           <input ref={fichier} type="file" accept=".json,application/json" multiple hidden onChange={(e) => { if (e.target.files) importer(e.target.files); e.target.value = ''; }} />
         </div>
 
         {liste && !liste.length && (
           <div className="carte flex flex-col items-center gap-4 p-12 text-center">
-            <div className="text-6xl">🎯</div>
+            <div className="text-6xl text-k-violet"><Icone nom="cible" taille="1em" /></div>
             <p className="text-xl font-black">{T.modo.aucunQuiz}</p>
             <p className="text-sm font-bold text-gray-500">{T.modo.importerAide}</p>
           </div>
@@ -77,7 +78,7 @@ export function TableauBord({ onModifier, onJouer, notifier }: Props) {
               <button className="relative aspect-video w-full overflow-hidden" onClick={() => onModifier(q.id)} style={{ background: DEGRADES[i % DEGRADES.length] }}>
                 {q.couverture ? <img src={urlMedia(q.couverture)} alt="" className="h-full w-full object-cover transition-transform group-hover:scale-105" />
                   : <span className="flex h-full items-center justify-center p-4 text-2xl font-black text-white texte-ombre">{q.titre}</span>}
-                <span className="absolute left-2 top-2 rounded bg-black/60 px-2 py-0.5 text-xs font-black text-white">{q.mode === 'plateau' ? '🎲 ' + T.modo.modePlateau : T.modo.modeClassique}</span>
+                <span className="absolute left-2 top-2 rounded bg-black/60 px-2 py-0.5 text-xs font-black text-white">{q.mode === 'plateau' ? <><Icone nom="de" className="mr-1 align-[-0.15em]" />{T.modo.modePlateau}</> : T.modo.modeClassique}</span>
                 <span className="absolute bottom-2 right-2 rounded bg-black/60 px-2 py-0.5 text-xs font-black text-white">{T.modo.questions(q.nbQuestions)}</span>
               </button>
               <div className="flex flex-1 flex-col p-3">
@@ -85,10 +86,10 @@ export function TableauBord({ onModifier, onJouer, notifier }: Props) {
                 <p className="mb-3 line-clamp-2 min-h-[2.5em] text-sm text-gray-500">{q.description || ' '}</p>
                 <div className="mt-auto flex items-center gap-1.5">
                   <button className="btn btn-violet min-w-0 flex-1 whitespace-nowrap !px-2 !py-2" onClick={() => onJouer(q.id)}>▶ {T.modo.jouer}</button>
-                  <button className="btn btn-gris !px-2.5 !py-2" title={T.modo.modifier} onClick={() => onModifier(q.id)}>✎</button>
+                  <button className="btn btn-gris !px-2.5 !py-2" title={T.modo.modifier} onClick={() => onModifier(q.id)}><Icone nom="crayon" /></button>
                   <button className="btn btn-gris !px-2.5 !py-2" title={T.commun.dupliquer} onClick={() => action(() => api(`/quiz/${q.id}/dupliquer`, { corps: {} }))}>⧉</button>
-                  <button className="btn btn-gris !px-2.5 !py-2" title={T.modo.exporter} onClick={() => action(() => api(`/quiz/${q.id}/exporter`, { corps: {} }), T.modo.exporte)}>⬇</button>
-                  <button className="btn btn-gris !px-2.5 !py-2 hover:!bg-[#ffd6dd]" title={T.commun.supprimer} onClick={() => setASupprimer(q)}>🗑</button>
+                  <button className="btn btn-gris !px-2.5 !py-2" title={T.modo.exporter} onClick={() => action(() => api(`/quiz/${q.id}/exporter`, { corps: {} }), T.modo.exporte)}><Icone nom="exporter" /></button>
+                  <button className="btn btn-gris !px-2.5 !py-2 hover:!bg-[#ffd6dd]" title={T.commun.supprimer} onClick={() => setASupprimer(q)}><Icone nom="corbeille" /></button>
                 </div>
                 <p className="mt-2 text-xs font-bold text-gray-400">{T.modo.modifie} {new Date(q.modifie).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</p>
               </div>

@@ -217,6 +217,10 @@ try {
   hote.emit('hote:plateauTourSuivant');
   await attendre(200);
   ok(vue.plateau.actif !== actif, 'tour suivant : l’autre équipe a la main');
+  hote.emit('hote:plateauDeplacer', { pionId: vue.plateau.actif, position: 11 });
+  await attendre(200);
+  ok(vue.plateau.gagnant?.id === vue.plateau.actif, 'objectif atteint : ' + vue.plateau.gagnant?.nom + ' gagne');
+  ok(eq.every((j) => j.vue.plateau?.gagnant), 'les téléphones voient le gagnant');
   hote.emit('hote:terminer');
   await attendrePhase(['podium']);
   ok(vue.classementEquipes?.[0]?.nom === 'Rouges' || vue.classementEquipes?.[0]?.nom === 'Bleus', 'podium des équipes : ' + vue.classementEquipes?.map((e) => e.nom).join(', '));

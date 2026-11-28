@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { T, erreur as texteErreur } from '../i18n';
 import { Modale } from '../composants/Modale';
 import { YouTube } from '../composants/YouTube';
+import { Icone } from '../composants/Icone';
 
 interface Props { ouverte: boolean; onFermer: () => void; onChoisir: (m: Media) => void; notifier: (t: string, type?: 'ok' | 'erreur') => void; imagesSeulement?: boolean }
 
@@ -47,7 +48,7 @@ export function ModaleMedia({ ouverte, onFermer, onChoisir, notifier, imagesSeul
       <div className="mb-4 flex rounded-lg bg-gray-100 p-1">
         {onglets.map((o) => (
           <button key={o} onClick={() => setOnglet(o)} className={'flex-1 rounded-md py-2 text-sm font-black ' + (onglet === o ? 'bg-white text-k-violet shadow' : 'text-gray-500')}>
-            {o === 'pc' ? '🖼 ' + T.editeur.imagePC : o === 'url' ? '🔗 ' + T.editeur.imageURL : '▶️ ' + T.editeur.youtube}
+            {o === 'pc' ? <><Icone nom="image" className="mr-1.5 align-[-0.15em]" />{T.editeur.imagePC}</> : o === 'url' ? <><Icone nom="lien" className="mr-1.5 align-[-0.15em]" />{T.editeur.imageURL}</> : <><Icone nom="lecture" className="mr-1.5 align-[-0.15em]" />{T.editeur.youtube}</>}
           </button>
         ))}
       </div>

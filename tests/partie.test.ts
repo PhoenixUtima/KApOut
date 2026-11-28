@@ -252,7 +252,8 @@ describe('mode jeu de plateau', () => {
     expect(p.repondre(b.joueur.id, p.numero, [0])).toBe('pasTonTour');
     expect(p.repondre(a.joueur.id, p.numero, [0])).toBeNull();
     expect(p.phase).toBe('resultats'); // le seul joueur attendu a répondu
-    expect(p.vueHote().plateau?.dernierResultat).toEqual({ pion: a.joueur.id, correcte: true });
+    expect(p.vueHote().plateau?.dernierResultat).toEqual({ pion: a.joueur.id, correcte: true, difficulte: 'difficile', cases: 3 }); // case 3 = difficile
+    expect(p.vueHote().plateau?.gagnant).toBeNull();
     p.suivant();
     expect(p.phase).toBe('plateau');
     p.plateauTourSuivant();
@@ -288,5 +289,68 @@ describe('mode jeu de plateau', () => {
     p.demarrer(); p.poserQuestionPlateau({});
     vi.advanceTimersByTime(DUREE_ANNONCE);
     expect(p.repondre(b.joueur.id, p.numero, [0])).toBeNull();
+  });
+
+  it('difficulté de la case : les points sont multipliés', () => {
+    const jouer = (d: 'facile' | 'difficile') => {
+      const qz = quizPlateau(false);
+      qz.plateau.cases[3].difficulte = d;
+      const p = new Partie('1', qz, deps());
+      const a = p.rejoindre('Alice'); if (!a.ok) throw new Error();
+      p.demarrer(); p.plateauDeplacer(a.joueur.id, 3); p.poserQuestionPlateau({});
+      vi.advanceTimersByTime(DUREE_ANNONCE);
+      p.repondre(a.joueur.id, p.numero, [0]);
+      return p.pions()[0].score;
+    };
+    const facile = jouer('facile'), difficile = jouer('difficile');
+    expect(facile).toBeGreaterThan(0);
+    expect(difficile).toBeCloseTo(facile * 4, -1); // ×0,5 contre ×2
+  });
+
+  it('objectif « arrivée » : le premier sur la dernière case gagne et passe en tête du podium', () => {
+    const p = new Partie('1', quizPlateau(false), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer();
+    p.plateauDeplacer(a.joueur.id, 10);
+    expect(p.vueHote().plateau?.gagnant).toBeNull();
+    p.plateauDeplacer(b.joueur.id, 11);
+    expect(p.vueHote().plateau?.gagnant?.nom).toBe('Bob');
+    p.plateauDeplacer(a.joueur.id, 11); // trop tard : le gagnant ne change plus
+    expect(p.vueHote().plateau?.gagnant?.nom).toBe('Bob');
+    expect(p.vueJoueur(a.joueur.id)?.plateau?.gagnant).toBe('Bob');
+    p.terminer();
+    expect(p.vueHote().classement?.[0].nom).toBe('Bob');
+  });
+
+  it('objectif « points » : la case d’arrivée ne suffit pas', () => {
+    const qz = quizPlateau(false);
+    qz.plateau.objectif = { type: 'points', points: 300, tours: 10, arriveeExacte: false };
+    const p = new Partie('1', qz, deps());
+    const a = p.rejoindre('Alice'); if (!a.ok) throw new Error();
+    p.demarrer();
+    p.plateauDeplacer(a.joueur.id, 11);
+    expect(p.vueHote().plateau?.gagnant).toBeNull();
+    p.poserQuestionPlateau({ questionId: p.quiz.questions[0].id });
+    vi.advanceTimersByTime(DUREE_ANNONCE);
+    p.repondre(a.joueur.id, p.numero, [0]);
+    expect(p.vueHote().plateau?.gagnant?.nom).toBe('Alice');
+  });
+
+  it('objectif « tours » : meilleur score à la fin du dernier tour', () => {
+    const qz = quizPlateau(false);
+    qz.plateau.objectif = { type: 'tours', points: 0, tours: 1, arriveeExacte: false };
+    const p = new Partie('1', qz, deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer();
+    p.plateauTourSuivant(); // Bob joue
+    p.poserQuestionPlateau({ questionId: p.quiz.questions[0].id });
+    vi.advanceTimersByTime(DUREE_ANNONCE);
+    p.repondre(b.joueur.id, p.numero, [0]);
+    p.suivant();
+    expect(p.vueHote().plateau?.gagnant).toBeNull();
+    p.plateauTourSuivant(); // fin du tour 1
+    expect(p.vueHote().plateau?.gagnant?.nom).toBe('Bob');
   });
 });

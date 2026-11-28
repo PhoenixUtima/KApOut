@@ -10,3 +10,5 @@ parametres.json
 programme/
 *.log
 .DS_Store
+scripts/musique/projets/
+__pycache__/

@@ -13,6 +13,7 @@ import { Classement } from './Classement';
 import { Podium } from './Podium';
 import { PlateauHote } from './PlateauHote';
 import { Controles } from './Controles';
+import { Icone } from '../composants/Icone';
 
 export interface PropsEcran {
   vue: VueHote;
@@ -39,7 +40,7 @@ export function Ecran(p: PropsEcran) {
       </AnimatePresence>
       {vue.pause && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="absolute inset-0 z-30 flex items-center justify-center bg-black/60">
-          <span className="rounded-2xl bg-white px-10 py-6 text-[6vmin] font-black text-k-violet shadow-2xl">⏸ {T.ecran.pause}</span>
+          <span className="rounded-2xl bg-white px-10 py-6 text-[6vmin] font-black text-k-violet shadow-2xl"><Icone nom="pause" className="mr-3 align-[-0.1em]" />{T.ecran.pause}</span>
         </motion.div>
       )}
       {p.controles && <Controles {...p} />}
@@ -70,7 +71,8 @@ function useSonsPartie(vue: VueHote, actif: boolean, socket: SocketK) {
   useEffect(() => {
     if (!actif) { sons.musique(''); return; }
     const m = vue.options.musique;
-    if (vue.phase === 'lobby' || vue.phase === 'plateau') sons.musique(m ? 'lobby' : '');
+    if (vue.phase === 'lobby') sons.musique(m ? 'lobby' : '');
+    else if (vue.phase === 'plateau') sons.musique(m ? 'plateau' : '');
     else if (vue.phase === 'reponses') sons.musique(m && !vue.pause ? 'question' : '');
     else if (vue.phase === 'classement') sons.musique(m ? 'lobby' : '');
     else if (vue.phase === 'podium' || vue.phase === 'fin') sons.musique(m ? 'podium' : '');

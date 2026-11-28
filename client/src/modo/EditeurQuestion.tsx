@@ -5,6 +5,7 @@ import { T } from '../i18n';
 import { IconeForme, bloc } from '../composants/Formes';
 import { MediaVue } from '../composants/MediaVue';
 import { ModaleMedia } from './ModaleMedia';
+import { Icone } from '../composants/Icone';
 
 interface Props { q: Question; onChange: (q: Question) => void; notifier: (t: string, type?: 'ok' | 'erreur') => void }
 
@@ -49,7 +50,7 @@ export function EditeurQuestion({ q, onChange, notifier }: Props) {
         {q.type === 'texte' && <Acceptees q={q} onChange={onChange} />}
         {q.type === 'curseur' && <Curseur q={q} onChange={onChange} />}
         {q.type === 'puzzle' && <Puzzle q={q} onChange={onChange} />}
-        {q.type === 'nuage' && <p className="rounded-xl bg-white p-4 text-center font-bold text-gray-500 shadow">☁️ {T.editeur.nuageAide}</p>}
+        {q.type === 'nuage' && <p className="rounded-xl bg-white p-4 text-center font-bold text-gray-500 shadow"><Icone nom="nuage" className="mr-2 align-[-0.15em]" />{T.editeur.nuageAide}</p>}
       </div>
 
       <ModaleMedia ouverte={media} onFermer={() => setMedia(false)} notifier={notifier}

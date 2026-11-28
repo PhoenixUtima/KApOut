@@ -10,6 +10,7 @@ import { Logo } from '../composants/Logo';
 import { IconeForme, bloc, Coche, Croix } from '../composants/Formes';
 import { debloquerSon, correct as sonCorrect, incorrect as sonIncorrect } from '../lib/sons';
 import { SaisieTexte, SaisieCurseur, SaisiePuzzle } from './Saisies';
+import { Icone } from '../composants/Icone';
 
 const CLE_SESSION = 'kapout.session';
 type Session = { pin: string; token: string };
@@ -191,7 +192,7 @@ function ContenuPhase({ vue, onQuitter }: { vue: VueJoueur; onQuitter: () => voi
       if (q?.type === 'diapo') return <Centre><p className="text-2xl font-black">{T.joueur.regardeEcran}</p></Centre>;
       return <Annonce vue={vue} />;
     case 'video':
-      return <Centre><div className="mb-4 text-6xl">📺</div><p className="text-2xl font-black">{T.joueur.regardeVideo}</p></Centre>;
+      return <Centre><div className="mb-4 text-6xl"><Icone nom="tele" taille="1em" /></div><p className="text-2xl font-black">{T.joueur.regardeVideo}</p></Centre>;
     case 'reponses':
       if (!q) return null;
       if (!q.peutRepondre && !vue.aRepondu) return <Centre><p className="text-2xl font-black">{T.joueur.pasTonTour(q.pourQui)}</p><p className="mt-3 font-bold opacity-80">{T.joueur.regardeEcran}</p></Centre>;
@@ -203,7 +204,7 @@ function ContenuPhase({ vue, onQuitter }: { vue: VueJoueur; onQuitter: () => voi
       return (
         <Centre>
           <p className="mb-2 text-xl font-bold opacity-90">{T.joueur.finale}</p>
-          <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', delay: 0.3 }} className="mb-3 text-7xl">{vue.rang === 1 ? '🏆' : vue.rang === 2 ? '🥈' : vue.rang === 3 ? '🥉' : '🎉'}</motion.div>
+          <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', delay: 0.3 }} className="mb-3 text-7xl"><span className="inline-block" style={{ color: vue.rang === 1 ? '#ffcc1f' : vue.rang === 2 ? '#d7dbe3' : vue.rang === 3 ? '#e0975a' : '#fff' }}><Icone nom="trophee" taille="1em" /></span></motion.div>
           <p className="text-4xl font-black texte-ombre">{T.joueur.rangFinal(vue.rang)}</p>
           <p className="mt-3 text-xl font-bold">{vue.score} {T.commun.pts}</p>
           {vue.phase === 'fin' && <button className="btn btn-blanc mt-8" onClick={onQuitter}>{T.joueur.rejouer}</button>}
@@ -320,7 +321,7 @@ function Resultat({ vue }: { vue: VueJoueur }) {
         className="my-6 flex h-24 w-24 items-center justify-center rounded-full border-[6px] border-white/80 bg-white/20">
         {r.correcte ? <Coche taille={56} /> : <Croix taille={56} />}
       </motion.div>
-      {r.correcte && r.serie > 1 && <p className="mb-2 rounded-full bg-black/25 px-4 py-1 font-black">🔥 {T.joueur.serie(r.serie)}</p>}
+      {r.correcte && r.serie > 1 && <p className="mb-2 rounded-full bg-black/25 px-4 py-1 font-black"><Icone nom="flamme" className="mr-1 align-[-0.15em]" />{T.joueur.serie(r.serie)}</p>}
       {(r.points > 0 || r.bonus > 0) && (
         <motion.p initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3 }} className="rounded-lg bg-black/25 px-6 py-2 text-3xl font-black">+ {r.points + r.bonus}</motion.p>
       )}
@@ -335,6 +336,7 @@ function EcranPlateau({ vue }: { vue: VueJoueur }) {
   const r = vue.resultat;
   return (
     <Centre>
+      {p?.gagnant && <p className="mb-6 bg-[#ffcc1f] px-4 py-2 text-2xl font-black text-[#2a0a5c]">{T.plateau.gagnant(p.gagnant)}</p>}
       {p?.actif ? (
         <motion.p initial={{ scale: 0.5 }} animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.6 }} className="text-4xl font-black texte-ombre">{T.joueur.tonTour}</motion.p>
       ) : (

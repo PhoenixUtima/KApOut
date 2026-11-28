@@ -6,6 +6,7 @@ import { couperSon, sonCoupe } from '../lib/sons';
 import { BoutonPleinEcran } from '../composants/PleinEcran';
 import { Confirmation } from '../composants/Modale';
 import type { PropsEcran } from './Ecran';
+import { Icone } from '../composants/Icone';
 
 export function Controles({ vue, socket, projectionOuverte, onAccueil }: PropsEcran) {
   const [muet, setMuet] = useState(sonCoupe());
@@ -49,16 +50,16 @@ export function Controles({ vue, socket, projectionOuverte, onAccueil }: PropsEc
   return (
     <>
       <div className="relative z-40 flex h-[60px] shrink-0 items-center gap-2 bg-black/40 px-3">
-        <button className="btn btn-noir !px-3 !py-2 text-sm" onClick={onAccueil} title={T.commun.retour}>⌂</button>
+        <button className="btn btn-noir !px-3 !py-2 text-sm" onClick={onAccueil} title={T.commun.retour}><Icone nom="maison" /></button>
         {appli() && (
           <button className={'btn !px-3 !py-2 text-sm ' + (projectionOuverte ? 'btn-blanc' : 'btn-noir')} onClick={() => (projectionOuverte ? appli()!.projection.fermer() : appli()!.projection.ouvrir())}
             title={projectionOuverte ? T.ecran.fermerProjection : T.ecran.projection}>
-            🖥 {T.ecran.projection}
+            <Icone nom="ecran" /> {T.ecran.projection}
           </button>
         )}
-        <button className="btn btn-noir !px-3 !py-2 text-sm" onClick={() => { couperSon(!muet); setMuet(!muet); }} title={muet ? T.ecran.remettreSon : T.ecran.couperSon}>{muet ? '🔇' : '🔊'}</button>
+        <button className="btn btn-noir !px-3 !py-2 text-sm" onClick={() => { couperSon(!muet); setMuet(!muet); }} title={muet ? T.ecran.remettreSon : T.ecran.couperSon}>{muet ? <Icone nom="muet" /> : <Icone nom="son" />}</button>
         {p === 'lobby' && (
-          <button className={'btn !px-3 !py-2 text-sm ' + (vue.options.musique ? 'btn-noir' : 'btn-gris')} onClick={() => socket.emit('hote:options', { musique: !vue.options.musique })}>♫ {T.ecran.musique}</button>
+          <button className={'btn !px-3 !py-2 text-sm ' + (vue.options.musique ? 'btn-noir' : 'btn-gris')} onClick={() => socket.emit('hote:options', { musique: !vue.options.musique })}><Icone nom="musique" /> {T.ecran.musique}</button>
         )}
         <BoutonPleinEcran />
         <div className="flex-1" />
@@ -75,7 +76,7 @@ export function Controles({ vue, socket, projectionOuverte, onAccueil }: PropsEc
             {vue.equipes && <button className="btn btn-noir !py-2 text-sm" onClick={() => socket.emit('hote:melangerEquipes')}>{T.ecran.melangerEquipes}</button>}
           </>
         )}
-        {pausable && <button className="btn btn-noir !py-2" onClick={() => socket.emit('hote:pause', !vue.pause)}>{vue.pause ? '▶ ' + T.ecran.reprendre : '⏸ ' + T.ecran.pause}</button>}
+        {pausable && <button className="btn btn-noir !py-2" onClick={() => socket.emit('hote:pause', !vue.pause)}>{vue.pause ? <><Icone nom="lecture" /> {T.ecran.reprendre}</> : <><Icone nom="pause" /> {T.ecran.pause}</>}</button>}
         {enCours && <button className="btn btn-noir !py-2 text-sm" onClick={() => setConfirmer(true)}>{T.ecran.terminer}</button>}
         {texte && (
           <button className="btn btn-blanc !py-2 px-8 text-lg" disabled={!action} onClick={() => action?.()} title={p === 'lobby' && !vue.joueurs.length ? T.ecran.pasDeJoueur : undefined}>

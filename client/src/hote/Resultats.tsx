@@ -21,6 +21,7 @@ export function Resultats({ vue, son }: PropsEcran) {
           className={'mx-auto mt-[2vmin] rounded-xl px-6 py-2 text-[3.4vmin] font-black shadow-lg ' + (pl.dernierResultat.correcte ? 'bg-[#66bf39]' : 'bg-[#ff3355]')}>
           <span className="mr-3 inline-block h-[3vmin] w-[3vmin] rounded-full border-2 border-white align-middle" style={{ background: pionRes.couleur }} />
           {pionRes.nom} : {pl.dernierResultat.correcte ? T.plateau.bonne : T.plateau.mauvaise}
+          {pl.dernierResultat.correcte && pl.dernierResultat.cases > 0 ? <span className="ml-3 text-[2.4vmin] opacity-90">· {T.plateau.recompense(pl.dernierResultat.cases)}</span> : null}
         </motion.div>
       )}
       <div className="flex min-h-0 flex-1 items-center justify-center px-[4vmin] py-[2vmin]">
