@@ -193,6 +193,13 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
                   ))}
                 </select>
                 {ficheMusique(q.musique) && <p className="mt-1 text-xs font-bold text-gray-400">{T.musiques.fiche(ficheMusique(q.musique)!)}</p>}
+                {q.son && (
+                  <div className="mt-2 flex items-center gap-2 text-sm font-bold">
+                    <Icone nom="son" /> <span className="flex-1">{T.ia.bruitage}</span>
+                    <button className="btn btn-gris !px-2 !py-1 text-xs" onClick={() => { new Audio('/' + q.son).play().catch(() => {}); }}><Icone nom="lecture" /></button>
+                    <button className="btn btn-gris !px-2 !py-1 text-xs" onClick={() => majQuestion({ ...q, son: undefined })}><Icone nom="croix" /></button>
+                  </div>
+                )}
                 <button className="btn btn-gris mt-2 w-full !py-1.5 text-xs" disabled={iaMusique} onClick={() => choisirMusiquesIA()}><Icone nom="etincelle" /> {iaMusique ? T.musiques.enCours : T.musiques.iaToutes}</button>
               </Reglage>
             )}

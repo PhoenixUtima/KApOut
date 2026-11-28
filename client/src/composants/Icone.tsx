@@ -32,6 +32,7 @@ const TRACES: Record<string, string> = {
   cible: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 12h.01',
   dupliquer: 'M8 8h12v12H8z M4 16V4h12',
   croix: 'M6 6l12 12 M18 6L6 18',
+  plus: 'M12 5v14 M5 12h14',
   coche: 'M4 12l5 5L20 6',
   fleche: 'M5 12h14 M13 6l6 6-6 6',
   externe: 'M14 4h6v6 M20 4l-9 9 M18 14v6H4V6h6'

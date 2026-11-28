@@ -8,11 +8,12 @@ import { randomInt } from 'crypto';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { Server, type Socket } from 'socket.io';
 import {
-  type ClientVersServeur, type ServeurVersClient, type DonneesSocket, type Equipe, MOTS_INTERDITS_DEFAUT, normaliserQuiz } from '@kapout/shared';
+  type ClientVersServeur, type ServeurVersClient, type DonneesSocket, type Equipe, MOTS_INTERDITS_DEFAUT, normaliserQuiz, jourQuota, usageInstance, ROLES_IA, type InstanceIA, type InstanceIAPublique } from '@kapout/shared';
 import { Partie, type Notification } from './partie';
 import { Stockage } from './stockage';
 import { cartesReseau, adresseLocale } from './reseau';
-import { genererQuestions, choisirMusiques } from './ia';
+import { genererQuestions, choisirMusiques, type GestionIA } from './ia';
+import { instances as nettoyerInstances } from '../parametres';
 import type { Parametres } from '../parametres';
 
 export interface Contexte {
@@ -121,15 +122,56 @@ export function creerServeur(ctx: Contexte) {
     .filter((p) => p.phase !== 'fin')
     .map((p) => ({ pin: p.pin, titre: p.quiz.titre, phase: p.phase, joueurs: p.joueurs.size, debut: p.debut }))));
 
+  /* ---------- instances IA (plusieurs clés Gemini) ---------- */
+  const publiques = (): InstanceIAPublique[] => {
+    const jour = jourQuota();
+    return ctx.params().geminiInstances.map(({ cle, ...i }) => ({ ...i, appels: i.jour === jour ? i.appels : 0, sature: i.jour === jour && i.sature, fin: '••••' + cle.slice(-4), usage: usageInstance(i, jour) }));
+  };
+  const majInstances = (f: (l: InstanceIA[]) => InstanceIA[]) => ctx.majParams({ geminiInstances: nettoyerInstances(f(ctx.params().geminiInstances.map((i) => ({ ...i })))) });
+  const gestion: GestionIA = {
+    liste: () => ctx.params().geminiInstances,
+    modeleDefaut: () => ctx.params().geminiModele,
+    noter: (id, n) => majInstances((l) => l.map((i) => {
+      if (i.id !== id) return i;
+      const jour = jourQuota();
+      const x = i.jour === jour ? i : { ...i, jour, appels: 0, sature: false };
+      return { ...x, appels: x.appels + (n.appel ? 1 : 0), sature: x.sature || !!n.sature, erreur: n.erreur ?? x.erreur };
+    }))
+  };
+  const medias = { image: (b: Buffer) => stockage.enregistrerImage(b), son: (b: Buffer, e: string) => stockage.enregistrerSon(b, e) };
+
+  api.get('/ia/instances', (req, res) => envoyer(res, () => publiques()));
+  api.post('/ia/instances', (req, res) => envoyer(res, () => {
+    const b = req.body || {};
+    const cle = String(b.cle || '').trim();
+    if (!/^[\w.-]{20,200}$/.test(cle)) throw new Error('cleInvalide');
+    if (ctx.params().geminiInstances.some((i) => i.cle === cle)) throw new Error('cleDejaLa');
+    majInstances((l) => [...l, { id: '', nom: String(b.nom || '').trim() || `Clé ${l.length + 1}`, cle, modele: String(b.modele || ''), limite: Number(b.limite) || 250, roles: Array.isArray(b.roles) ? b.roles : [...ROLES_IA], actif: true, jour: '', appels: 0, sature: false, erreur: '' }]);
+    return publiques();
+  }));
+  api.put('/ia/instances/:id', (req, res) => envoyer(res, () => {
+    const b = req.body || {};
+    majInstances((l) => l.map((i) => (i.id !== req.params.id ? i : {
+      ...i,
+      ...(typeof b.nom === 'string' ? { nom: b.nom } : {}),
+      ...(typeof b.modele === 'string' ? { modele: b.modele } : {}),
+      ...(b.limite != null ? { limite: Number(b.limite) } : {}),
+      ...(Array.isArray(b.roles) ? { roles: b.roles } : {}),
+      ...(typeof b.actif === 'boolean' ? { actif: b.actif } : {}),
+      ...(b.remettre ? { appels: 0, sature: false, erreur: '' } : {})
+    })));
+    return publiques();
+  }));
+  api.delete('/ia/instances/:id', (req, res) => envoyer(res, () => { majInstances((l) => l.filter((i) => i.id !== req.params.id)); return publiques(); }));
+
   api.get('/params', (req, res) => envoyer(res, () => {
-    const p = ctx.params();
-    return { ...p, geminiCle: p.geminiCle ? '••••' + p.geminiCle.slice(-4) : '', aCleGemini: !!p.geminiCle, motsDeBase: MOTS_INTERDITS_DEFAUT };
+    const { geminiInstances, geminiCle, relaisCle, tunnelJeton, ...p } = ctx.params();
+    return { ...p, aCleGemini: geminiInstances.some((i) => i.actif && i.erreur !== 'cleInvalide'), motsDeBase: MOTS_INTERDITS_DEFAUT };
   }));
   api.put('/params', (req, res) => envoyer(res, () => {
     const b = { ...(req.body || {}) };
-    if (typeof b.geminiCle === 'string' && b.geminiCle.startsWith('••••')) delete b.geminiCle;
     // port, dossier, plein écran… passent par l'appli (main) ; ici seulement ce que le serveur utilise
-    const permis = ['filtrePseudos', 'motsInterdits', 'geminiCle', 'geminiModele', 'adresseIP', 'volume'];
+    const permis = ['filtrePseudos', 'motsInterdits', 'geminiModele', 'adresseIP', 'volume'];
     const p: any = {};
     for (const k of permis) if (k in b) p[k] = b[k];
     ctx.majParams(p);
@@ -138,12 +180,10 @@ export function creerServeur(ctx: Contexte) {
   }));
 
   api.post('/ia/generer', (req, res) => envoyer(res, async () => {
-    const p = ctx.params();
-    return { questions: await genererQuestions(p.geminiCle, req.body || {}, p.geminiModele) };
+    return await genererQuestions(gestion, req.body || {}, medias);
   }));
   api.post('/ia/musiques', (req, res) => envoyer(res, async () => {
-    const p = ctx.params();
-    return await choisirMusiques(p.geminiCle, normaliserQuiz(req.body || {}), p.geminiModele);
+    return await choisirMusiques(gestion, normaliserQuiz(req.body || {}));
   }));
 
   app.use('/api', api);
@@ -151,7 +191,7 @@ export function creerServeur(ctx: Contexte) {
   // images des quiz (noms = empreinte du contenu, impossibles à deviner)
   app.use('/medias', (req, res, next) => {
     const f = path.basename(decodeURIComponent(req.path));
-    if (!/^[\w.-]+\.(webp|png|jpe?g|gif)$/i.test(f)) return res.status(404).end();
+    if (!/^[\w.-]+\.(webp|png|jpe?g|gif|ogg|oga|mp3|wav|webm|flac)$/i.test(f)) return res.status(404).end();
     const p = path.join(stockage.dossier('Medias'), f);
     if (!fs.existsSync(p)) return res.status(404).end();
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -170,6 +210,8 @@ export function creerServeur(ctx: Contexte) {
 
   /* ---------------- Socket.IO ---------------- */
   const serveurHttp = http.createServer(app);
+  // une génération IA complète (rédaction, vérification, images, sons, musiques) peut durer plusieurs minutes
+  serveurHttp.requestTimeout = 15 * 60 * 1000;
   const io = new Server<ClientVersServeur, ServeurVersClient, {}, DonneesSocket>(serveurHttp, {
     cors: { origin: false },
     maxHttpBufferSize: 1e5,

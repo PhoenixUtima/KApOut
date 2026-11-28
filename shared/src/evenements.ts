@@ -23,6 +23,8 @@ export interface QuestionPublique {
   temps: number; points: Points; chronoApresVideo: boolean;
   /** musique choisie pour cette question (id du catalogue), sinon la playlist de la partie */
   musique?: string;
+  /** bruitage de la question (joué par l'écran animateur) */
+  son?: string;
   reponses?: string[];           // quiz, vraifaux, sondage
   multiple?: boolean;
   curseur?: { min: number; max: number; pas: number; unite: string };

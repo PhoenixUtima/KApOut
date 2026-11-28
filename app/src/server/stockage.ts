@@ -117,7 +117,7 @@ export class Stockage {
       if (fs.existsSync(p)) medias[path.basename(src)] = fs.readFileSync(p).toString('base64');
     };
     ajouter(q.couverture);
-    for (const x of q.questions) if (x.media?.type === 'image') ajouter(x.media.src);
+    for (const x of q.questions) { if (x.media?.type === 'image') ajouter(x.media.src); ajouter(x.son); }
     const p = path.join(this.dossier('Exports'), slug(q.titre) + '.quiz.json');
     ecrireAtomique(p, JSON.stringify({ ...q, medias }, null, 2));
     return p;
@@ -127,7 +127,7 @@ export class Stockage {
   importerQuiz(brut: any): Quiz {
     if (brut && typeof brut.medias === 'object' && brut.medias) {
       for (const [nom, b64] of Object.entries(brut.medias)) {
-        if (!/^[\w.-]+\.(webp|png|jpe?g|gif)$/i.test(nom) || typeof b64 !== 'string') continue;
+        if (!/^[\w.-]+\.(webp|png|jpe?g|gif|ogg|oga|mp3|wav|webm|flac)$/i.test(nom) || typeof b64 !== 'string') continue;
         const p = path.join(this.dossier('Medias'), nom);
         if (!fs.existsSync(p)) ecrireAtomique(p, Buffer.from(b64, 'base64'));
       }
@@ -148,6 +148,15 @@ export class Stockage {
     const nom = crypto.createHash('sha1').update(sortie).digest('hex').slice(0, 16) + '.webp';
     const p = path.join(this.dossier('Medias'), nom);
     if (!fs.existsSync(p)) ecrireAtomique(p, sortie);
+    return 'medias/' + nom;
+  }
+
+  /** bruitage trouvé par l'IA (gardé tel quel, nommé par son empreinte) */
+  async enregistrerSon(donnees: Buffer, ext: string): Promise<string> {
+    const e = /^(ogg|oga|mp3|wav|webm|flac)$/i.test(ext) ? ext.toLowerCase() : 'ogg';
+    const nom = crypto.createHash('sha1').update(donnees).digest('hex').slice(0, 16) + '.' + e;
+    const p = path.join(this.dossier('Medias'), nom);
+    if (!fs.existsSync(p)) ecrireAtomique(p, donnees);
     return 'medias/' + nom;
   }
 

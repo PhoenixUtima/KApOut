@@ -1,126 +1,302 @@
-// KApOut — génération de questions avec Google Gemini (offre gratuite, clé personnelle dans Paramètres).
-// Seule fonction de l'appli qui a besoin d'Internet (avec YouTube). La clé reste sur ce PC.
-import { type Question, type TypeQuestion, type Quiz, type Playlist, normaliserQuiz, MUSIQUES, PLAYLISTS, fichesPourIA } from '@kapout/shared';
+// KApOut — génération de questions avec Google Gemini (offre gratuite, clés personnelles dans Paramètres).
+// Plusieurs « instances » (une clé chacune) se partagent les tâches selon leurs rôles :
+// rédaction → re-vérification (par une autre IA si possible) → images → sons → musiques.
+// Pour chaque tâche, on prend l'instance la moins utilisée aujourd'hui. Les clés restent sur ce PC.
+import {
+  type Question, type TypeQuestion, type Quiz, type Playlist, type Difficulte, type InstanceIA, type RoleIA, type RepartitionNiveaux,
+  normaliserQuiz, MUSIQUES, PLAYLISTS, DIFFICULTES, fichesPourIA, instancesPour, jourQuota
+} from '@kapout/shared';
+import { chercherCommons, candidatsCommons, telecharger, type TrouveCommons } from './commons';
 
 export interface DemandeIA {
   theme: string;
-  nombre: number;
-  difficulte: 'facile' | 'moyen' | 'difficile';
+  nombre?: number;
+  difficulte?: Difficulte;
+  /** nombre de questions de chaque niveau (prioritaire sur nombre + difficulte) */
+  repartition?: RepartitionNiveaux;
   types: TypeQuestion[];
   public?: string;      // ex. « enfants de 10 ans »
   temps?: number;
+  verifier?: boolean;
+  images?: boolean;
+  sons?: boolean;
+  musiques?: boolean;
 }
+
+/** accès aux instances (lecture + compteurs), fourni par le serveur */
+export interface GestionIA {
+  liste(): InstanceIA[];
+  modeleDefaut(): string;
+  noter(id: string, n: { appel?: boolean; sature?: boolean; erreur?: string }): void;
+}
+
+/** enregistrement des médias trouvés (Donnees\Medias) */
+export interface OutilsMedias {
+  image(b: Buffer): Promise<string>;
+  son(b: Buffer, ext: string): Promise<string>;
+}
+
+export interface EtapeIA { role: RoleIA; instance: string | null; ok: boolean; detail: string }
+export interface VerifIA { id: string; statut: 'ok' | 'corrigee' | 'douteuse'; remarque: string }
 
 // essayés dans l'ordre si le modèle choisi n'existe pas ou est surchargé (Google retire régulièrement les anciens)
 const MODELES_SECOURS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-pro-latest'];
+const IDS_MUSIQUE_QUESTION = MUSIQUES.filter((m) => m.ambiances.includes('question')).map((m) => m.id);
+
+const PROPRIETES_QUESTION = {
+  type: { type: 'STRING', enum: ['quiz', 'vraifaux', 'texte', 'curseur', 'puzzle', 'sondage'] },
+  texte: { type: 'STRING' },
+  difficulte: { type: 'STRING', enum: DIFFICULTES },
+  reponses: { type: 'ARRAY', items: { type: 'OBJECT', properties: { texte: { type: 'STRING' }, correcte: { type: 'BOOLEAN' } }, required: ['texte', 'correcte'] } },
+  acceptees: { type: 'ARRAY', items: { type: 'STRING' } },
+  curseur: {
+    type: 'OBJECT',
+    properties: { min: { type: 'NUMBER' }, max: { type: 'NUMBER' }, pas: { type: 'NUMBER' }, unite: { type: 'STRING' }, bonne: { type: 'NUMBER' }, tolerance: { type: 'NUMBER' } }
+  },
+  elements: { type: 'ARRAY', items: { type: 'STRING' } }
+};
 
 const SCHEMA = {
   type: 'OBJECT',
-  properties: {
-    questions: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          type: { type: 'STRING', enum: ['quiz', 'vraifaux', 'texte', 'curseur', 'puzzle', 'sondage'] },
-          texte: { type: 'STRING' },
-          reponses: { type: 'ARRAY', items: { type: 'OBJECT', properties: { texte: { type: 'STRING' }, correcte: { type: 'BOOLEAN' } }, required: ['texte', 'correcte'] } },
-          acceptees: { type: 'ARRAY', items: { type: 'STRING' } },
-          curseur: {
-            type: 'OBJECT',
-            properties: { min: { type: 'NUMBER' }, max: { type: 'NUMBER' }, pas: { type: 'NUMBER' }, unite: { type: 'STRING' }, bonne: { type: 'NUMBER' }, tolerance: { type: 'NUMBER' } }
-          },
-          elements: { type: 'ARRAY', items: { type: 'STRING' } },
-          musique: { type: 'STRING', enum: MUSIQUES.filter((m) => m.ambiances.includes('question')).map((m) => m.id) }
-        },
-        required: ['type', 'texte']
-      }
-    }
-  },
+  properties: { questions: { type: 'ARRAY', items: { type: 'OBJECT', properties: PROPRIETES_QUESTION, required: ['type', 'texte', 'difficulte'] } } },
   required: ['questions']
 };
 
-function consigne(d: DemandeIA) {
+const REGLES_TYPES = [
+  `- "quiz" : exactement 4 réponses courtes (max 60 caractères), une seule correcte (correcte=true), les autres plausibles.`,
+  `- "vraifaux" : reponses = [{"texte":"Vrai","correcte":...},{"texte":"Faux","correcte":...}].`,
+  `- "texte" : réponse courte d'un ou deux mots ; acceptees = les orthographes acceptables.`,
+  `- "curseur" : réponse numérique ; min, max, pas, unite, bonne, tolerance (0 si valeur exacte).`,
+  `- "puzzle" : elements = 4 éléments courts dans le BON ordre (chronologique, taille…), et la question dit selon quel ordre.`,
+  `- "sondage" : 2 à 4 réponses, toutes correcte=false.`,
+  `- Question claire, max 120 caractères. Faits exacts et vérifiables uniquement.`
+];
+
+/** nombre de questions par niveau (total entre 1 et 30) */
+export function repartitionDemande(d: DemandeIA): RepartitionNiveaux {
+  const n = (v: unknown) => Math.max(0, Math.min(30, Math.round(Number(v) || 0)));
+  let r: RepartitionNiveaux = d.repartition
+    ? { facile: n(d.repartition.facile), moyen: n(d.repartition.moyen), difficile: n(d.repartition.difficile) }
+    : { facile: 0, moyen: 0, difficile: 0, [d.difficulte || 'moyen']: Math.max(1, n(d.nombre) || 5) } as RepartitionNiveaux;
+  let total = r.facile + r.moyen + r.difficile;
+  if (!total) r = { facile: 0, moyen: 5, difficile: 0 }, total = 5;
+  while (total > 30) { const k = (['difficile', 'moyen', 'facile'] as Difficulte[]).find((x) => r[x] > 0)!; r[k]--; total--; }
+  return r;
+}
+
+function consigne(d: DemandeIA, r: RepartitionNiveaux) {
   const types = (d.types.length ? d.types : ['quiz']).join(', ');
+  const niveaux = DIFFICULTES.filter((k) => r[k]).map((k) => `${r[k]} ${k}${r[k] > 1 ? 's' : ''}`).join(', ');
   return [
     `Tu écris des questions pour un quiz en temps réel (style jeu télévisé), en français.`,
-    `Thème : ${d.theme}.`,
-    `Nombre de questions : ${d.nombre}. Difficulté : ${d.difficulte}.${d.public ? ` Public : ${d.public}.` : ''}`,
+    `Thème : ${d.theme}.${d.public ? ` Public : ${d.public}.` : ''}`,
+    `Écris exactement ${r.facile + r.moyen + r.difficile} questions : ${niveaux}. Le champ "difficulte" de chaque question indique son niveau (facile = la plupart des gens savent ; moyen = il faut s'y connaître un peu ; difficile = pour les passionnés).`,
     `Types autorisés (varie-les) : ${types}.`,
-    `Règles :`,
-    `- "quiz" : exactement 4 réponses courtes (max 60 caractères), une seule correcte (correcte=true), les autres plausibles.`,
-    `- "vraifaux" : reponses = [{"texte":"Vrai","correcte":...},{"texte":"Faux","correcte":...}].`,
-    `- "texte" : réponse courte d'un ou deux mots ; acceptees = les orthographes acceptables.`,
-    `- "curseur" : réponse numérique ; min, max, pas, unite, bonne, tolerance (0 si valeur exacte).`,
-    `- "puzzle" : elements = 4 éléments courts dans le BON ordre (chronologique, taille…), et la question dit selon quel ordre.`,
-    `- "sondage" : 2 à 4 réponses, toutes correcte=false.`,
-    `- Question claire, max 120 caractères. Faits exacts et vérifiables uniquement.`,
-    `- "musique" : choisis pour chaque question le morceau qui lui va le mieux (thème, public, difficulté, temps de réponse), parmi :`,
-    fichesPourIA('question')
+    `Règles :`, ...REGLES_TYPES
   ].join('\n');
 }
 
 /** un nom de modèle Gemini plausible (« gemini-… ») ; sinon on prend les modèles par défaut */
 const modeleValide = (m?: string) => (m && /^gemini[\w.-]*$/i.test(m.trim()) ? m.trim() : undefined);
 
-/** appel Gemini avec réponse JSON imposée ; essaie les modèles de secours si le modèle n'existe pas */
-async function appelGemini(cle: string, modele: string | undefined, texte: string, schema: object, temperature: number): Promise<any> {
-  if (!cle) throw new Error('cleManquante');
-  const corps = {
+/**
+ * Appel Gemini avec réponse JSON imposée, pour un rôle donné : essaie les instances de ce rôle
+ * (la moins utilisée d'abord), et pour chacune les modèles de secours si le modèle n'existe pas ou est surchargé.
+ */
+async function appelGemini(g: GestionIA, role: RoleIA, texte: string, schema: object, temperature: number, eviter?: string): Promise<{ donnees: any; instance: InstanceIA }> {
+  const candidates = instancesPour(g.liste(), role, jourQuota(), eviter);
+  if (!candidates.length) throw new Error('cleManquante');
+  const corps = JSON.stringify({
     contents: [{ role: 'user', parts: [{ text: texte }] }],
     generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature }
-  };
-  const modeles = [modeleValide(modele), ...MODELES_SECOURS].filter((m, i, t): m is string => !!m && t.indexOf(m) === i);
+  });
   let derniere = 'erreurIA';
-  for (const m of modeles) {
-    let r: Response;
-    try {
-      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cle },
-        body: JSON.stringify(corps),
-        signal: AbortSignal.timeout(40000)
-      });
-    } catch (e: any) {
-      // trop lent (modèle surchargé) : on essaie le suivant ; pas de réseau du tout : hors ligne
-      if (e?.name === 'TimeoutError' || e?.name === 'AbortError') { derniere = 'quota'; continue; }
-      throw new Error('horsLigne');
+  for (const inst of candidates) {
+    const modeles = [modeleValide(inst.modele), modeleValide(g.modeleDefaut()), ...MODELES_SECOURS].filter((m, i, t): m is string => !!m && t.indexOf(m) === i);
+    instance: for (const m of modeles) {
+      let r: Response;
+      g.noter(inst.id, { appel: true });
+      try {
+        r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': inst.cle }, body: corps,
+          signal: AbortSignal.timeout(40000)
+        });
+      } catch (e: any) {
+        // trop lent (modèle surchargé) : modèle suivant ; pas de réseau du tout : hors ligne
+        if (e?.name === 'TimeoutError' || e?.name === 'AbortError') { derniere = 'quota'; continue; }
+        throw new Error('horsLigne');
+      }
+      if (r.status === 404) { derniere = 'modeleIntrouvable'; continue; }
+      if (r.status === 400 || r.status === 401 || r.status === 403) {
+        const t = await r.text();
+        if (/API_KEY|key/i.test(t)) { g.noter(inst.id, { erreur: 'cleInvalide' }); derniere = 'cleInvalide'; break instance; }
+        derniere = 'erreurIA'; continue;
+      }
+      if (r.status === 429) { g.noter(inst.id, { sature: true }); derniere = 'quota'; break instance; }  // cette clé a fini son quota : instance suivante
+      if (!r.ok) { derniere = r.status === 503 ? 'quota' : 'erreurIA'; continue; }                    // 503 = surchargé : modèle suivant
+      const j: any = await r.json();
+      const texteRep = j?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '';
+      if (inst.erreur) g.noter(inst.id, { erreur: '' });
+      try { return { donnees: JSON.parse(texteRep), instance: inst }; } catch { derniere = 'reponseIllisible'; continue; }
     }
-    if (r.status === 404) { derniere = 'modeleIntrouvable'; continue; }
-    if (r.status === 400 || r.status === 401 || r.status === 403) {
-      const t = await r.text();
-      throw new Error(/API_KEY|key/i.test(t) ? 'cleInvalide' : 'erreurIA');
-    }
-    if (r.status === 429) throw new Error('quota');
-    if (!r.ok) { derniere = r.status === 503 ? 'quota' : 'erreurIA'; continue; }  // 503 = surchargé : modèle suivant
-    const j: any = await r.json();
-    const texteRep = j?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '';
-    try { return JSON.parse(texteRep); } catch { throw new Error('reponseIllisible'); }
   }
   throw new Error(derniere);
 }
 
-export async function genererQuestions(cle: string, d: DemandeIA, modele?: string): Promise<Question[]> {
-  const nombre = Math.max(1, Math.min(30, Math.round(d.nombre || 5)));
-  const brut = await appelGemini(cle, modele, consigne({ ...d, nombre }), SCHEMA, 0.8);
-  const qs = Array.isArray(brut?.questions) ? brut.questions : [];
+const nettoyer = (qs: any[], temps: number, defaut: Difficulte) =>
+  normaliserQuiz({ titre: 'IA', questions: qs.map((q: any) => ({ ...q, temps, points: q?.type === 'sondage' ? 'aucun' : 'standard', difficulte: DIFFICULTES.includes(q?.difficulte) ? q.difficulte : defaut })) })
+    .questions.filter((q) => q.texte.trim());
+
+const resume = (q: Question) => {
+  const rep = q.reponses?.map((r) => (r.correcte ? `[${r.texte}]` : r.texte)).join(' / ')
+    || (q.acceptees ? `[${q.acceptees.join(' | ')}]` : '')
+    || (q.curseur ? `[${q.curseur.bonne} ${q.curseur.unite}] entre ${q.curseur.min} et ${q.curseur.max}` : '')
+    || (q.elements ? q.elements.join(' > ') : '');
+  return `${q.texte} → ${rep}`;
+};
+
+/** Génère des questions en faisant travailler les instances chacune sur son rôle */
+export async function genererQuestions(g: GestionIA, d: DemandeIA, medias?: OutilsMedias): Promise<{ questions: Question[]; verifs: VerifIA[]; etapes: EtapeIA[] }> {
+  const r = repartitionDemande(d);
   const temps = d.temps || 20;
-  // on repasse par la normalisation des quiz : tout ce qui sort de l'IA est nettoyé comme un fichier importé
-  const quiz = normaliserQuiz({ titre: 'IA', questions: qs.map((q: any) => ({ ...q, temps, points: q.type === 'sondage' ? 'aucun' : 'standard', difficulte: d.difficulte })) });
-  return quiz.questions.filter((q) => q.texte.trim());
+  const etapes: EtapeIA[] = [];
+  const defaut: Difficulte = r.moyen ? 'moyen' : r.facile ? 'facile' : 'difficile';
+
+  // 1) rédaction (indispensable : une erreur ici arrête tout)
+  const red = await appelGemini(g, 'redaction', consigne(d, r), SCHEMA, 0.8);
+  let questions = nettoyer(Array.isArray(red.donnees?.questions) ? red.donnees.questions : [], temps, defaut);
+  const ordre: Record<Difficulte, number> = { facile: 0, moyen: 1, difficile: 2 };
+  questions.sort((a, b) => ordre[a.difficulte || 'moyen'] - ordre[b.difficulte || 'moyen']);
+  const compte = DIFFICULTES.map((k) => questions.filter((q) => q.difficulte === k).length);
+  etapes.push({ role: 'redaction', instance: red.instance.nom, ok: true, detail: `${questions.length} (${compte.join(' / ')})` });
+  let verifs: VerifIA[] = [];
+
+  // les étapes suivantes sont facultatives : si l'une échoue, on garde ce qu'on a
+  const etape = async (role: RoleIA, fn: () => Promise<{ instance: string; detail: string }>) => {
+    try { const x = await fn(); etapes.push({ role, instance: x.instance, ok: true, detail: x.detail }); }
+    catch (e: any) { etapes.push({ role, instance: null, ok: false, detail: e?.message || 'erreurIA' }); }
+  };
+
+  // 2) re-vérification par une autre instance si possible
+  if (d.verifier !== false && questions.length) await etape('verification', async () => {
+    const schema = {
+      type: 'OBJECT',
+      properties: { questions: { type: 'ARRAY', items: { type: 'OBJECT', properties: { ...PROPRIETES_QUESTION, statut: { type: 'STRING', enum: ['ok', 'corrigee', 'douteuse'] }, remarque: { type: 'STRING' } }, required: ['type', 'texte', 'difficulte', 'statut'] } } },
+      required: ['questions']
+    };
+    const texte = [
+      `Tu es le vérificateur d'un quiz en français (thème : ${d.theme}${d.public ? `, public : ${d.public}` : ''}). Une autre IA a écrit les questions ci-dessous (JSON).`,
+      `Vérifie CHACUNE : faits exacts, une seule bonne réponse (sauf sondage), mauvaises réponses vraiment fausses, niveau de difficulté juste, orthographe, question compréhensible sans ambiguïté.`,
+      `Renvoie TOUTES les questions dans le MÊME ordre et le même format. statut : "ok" (rien à changer), "corrigee" (tu as corrigé, explique en une phrase dans remarque), "douteuse" (tu n'es pas sûr des faits : explique dans remarque).`,
+      `Règles des types :`, ...REGLES_TYPES,
+      JSON.stringify(questions.map(({ id, media, temps: _t, points, musique, ...q }) => q))
+    ].join('\n');
+    const v = await appelGemini(g, 'verification', texte, schema, 0.2, red.instance.id);
+    const brut: any[] = Array.isArray(v.donnees?.questions) ? v.donnees.questions : [];
+    if (brut.length !== questions.length) throw new Error('reponseIllisible');
+    const corrigees = nettoyer(brut, temps, defaut);
+    if (corrigees.length !== questions.length) throw new Error('reponseIllisible');
+    questions = questions.map((q, i) => ({ ...corrigees[i], id: q.id }));
+    verifs = brut.map((x, i) => ({ id: questions[i].id, statut: ['ok', 'corrigee', 'douteuse'].includes(x?.statut) ? x.statut : 'ok', remarque: typeof x?.remarque === 'string' ? x.remarque.slice(0, 300) : '' }));
+    const nb = (s: string) => verifs.filter((x) => x.statut === s).length;
+    return { instance: v.instance.nom, detail: `${nb('ok')} / ${nb('corrigee')} / ${nb('douteuse')}` };
+  });
+
+  // 3) images : l'IA donne des mots de recherche, on prend la première photo trouvée sur Wikimedia Commons
+  const chercherImages = async () => {
+    const schema = { type: 'OBJECT', properties: { medias: { type: 'ARRAY', items: { type: 'OBJECT', properties: { numero: { type: 'INTEGER' }, recherche: { type: 'STRING' } }, required: ['numero', 'recherche'] } } }, required: ['medias'] };
+    const texte = [
+      `Pour chaque question de quiz ci-dessous, donne des mots de recherche EN ANGLAIS (2 à 4 mots) pour trouver une photo sur Wikimedia Commons qui illustre le sujet SANS donner la réponse. Laisse "recherche" vide si aucune image ne convient.`,
+      ...questions.map((q, i) => `${i + 1}. ${resume(q)}`)
+    ].join('\n');
+    const x = await appelGemini(g, 'images', texte, schema, 0.3);
+    const liste: { numero: number; recherche: string }[] = (Array.isArray(x.donnees?.medias) ? x.donnees.medias : [])
+      .filter((m: any) => Number.isInteger(m?.numero) && m.numero >= 1 && m.numero <= questions.length && typeof m.recherche === 'string' && m.recherche.trim());
+    let trouves = 0;
+    if (medias) {
+      for (let i = 0; i < liste.length; i += 4) {
+        await Promise.all(liste.slice(i, i + 4).map(async (m) => {
+          const t = await chercherCommons(m.recherche, 'image');
+          const b = t && (await telecharger(t.url, 15e6));
+          if (!t || !b) return;
+          try { const src = await medias.image(b); questions[m.numero - 1] = { ...questions[m.numero - 1], media: { type: 'image', src } }; trouves++; } catch {}
+        }));
+      }
+    }
+    return { instance: x.instance.nom, detail: `${trouves} / ${liste.length}` };
+  };
+
+  // 4) sons : l'IA propose des recherches (de la plus précise à la plus large), KApOut récupère les fichiers,
+  //    puis l'IA re-vérifie la liste et choisit le fichier qui correspond vraiment (ou aucun)
+  const chercherSons = async () => {
+    const schemaA = { type: 'OBJECT', properties: { sons: { type: 'ARRAY', items: { type: 'OBJECT', properties: { numero: { type: 'INTEGER' }, recherches: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['numero', 'recherches'] } } }, required: ['sons'] };
+    const texteA = [
+      `Pour chaque question de quiz ci-dessous, propose un SON (bruitage) en lien direct avec la question, à chercher sur Wikimedia Commons (cri d'animal, instrument, moteur, ambiance…).`,
+      `"recherches" : 1 à 3 recherches EN ANGLAIS, de la plus précise à la plus large (ex. ["lion roar", "lion sound", "lion"]). Le son ne doit pas donner la réponse.`,
+      `Ne mets rien (liste vide) quand aucun son n'a vraiment de sens : c'est souvent le cas, ne force pas.`,
+      ...questions.map((q, i) => `${i + 1}. ${resume(q)}`)
+    ].join('\n');
+    const a = await appelGemini(g, 'sons', texteA, schemaA, 0.3);
+    const demandes: { numero: number; recherches: string[] }[] = (Array.isArray(a.donnees?.sons) ? a.donnees.sons : [])
+      .filter((m: any) => Number.isInteger(m?.numero) && m.numero >= 1 && m.numero <= questions.length && Array.isArray(m.recherches))
+      .map((m: any) => ({ numero: m.numero, recherches: m.recherches.filter((r: unknown) => typeof r === 'string' && r.trim()).slice(0, 3) }))
+      .filter((m: { recherches: string[] }) => m.recherches.length);
+    if (!demandes.length) return { instance: a.instance.nom, detail: '0 / 0' };
+    // candidats de chaque question (doublons retirés), au plus 8
+    const candidats = new Map<number, TrouveCommons[]>();
+    await Promise.all(demandes.map(async (m) => {
+      const vus = new Set<string>(); const l: TrouveCommons[] = [];
+      for (const r of m.recherches) {
+        for (const c of await candidatsCommons(r, 'son', 6)) if (!vus.has(c.titre) && l.length < 8) { vus.add(c.titre); l.push(c); }
+        if (l.length >= 4) break;
+      }
+      if (l.length) candidats.set(m.numero, l);
+    }));
+    if (!candidats.size) return { instance: a.instance.nom, detail: `0 / ${demandes.length}` };
+    const schemaB = { type: 'OBJECT', properties: { choix: { type: 'ARRAY', items: { type: 'OBJECT', properties: { numero: { type: 'INTEGER' }, fichier: { type: 'INTEGER' } }, required: ['numero', 'fichier'] } } }, required: ['choix'] };
+    const texteB = [
+      `Vérification des bruitages trouvés sur Wikimedia Commons. Pour chaque question, choisis le numéro du fichier dont le TITRE montre qu'il s'agit vraiment du bon son (ex. un vrai rugissement de lion, pas une danse du lion ni une prononciation du mot). Réponds 0 si aucun ne convient vraiment. Le son ne doit pas donner la réponse.`,
+      ...[...candidats.entries()].map(([n, l]) => `Question ${n}. ${resume(questions[n - 1])}\n${l.map((c, k) => `  ${k + 1}) ${c.titre.replace(/^File:/, '')}`).join('\n')}`)
+    ].join('\n');
+    const b = await appelGemini(g, 'sons', texteB, schemaB, 0.1, a.instance.id);
+    let trouves = 0;
+    if (medias) {
+      await Promise.all((Array.isArray(b.donnees?.choix) ? b.donnees.choix : []).map(async (c: any) => {
+        const l = candidats.get(c?.numero);
+        const f = l && Number.isInteger(c?.fichier) && c.fichier >= 1 ? l[c.fichier - 1] : undefined;
+        if (!f) return;
+        const buf = await telecharger(f.url, 8e6);
+        if (!buf) return;
+        try { const src = await medias.son(buf, f.ext); questions[c.numero - 1] = { ...questions[c.numero - 1], son: src }; trouves++; } catch {}
+      }));
+    }
+    const noms = a.instance.id === b.instance.id ? a.instance.nom : `${a.instance.nom} + ${b.instance.nom}`;
+    return { instance: noms, detail: `${trouves} / ${demandes.length}` };
+  };
+  if (d.images && questions.length) await etape('images', chercherImages);
+  if (d.sons && questions.length) await etape('sons', chercherSons);
+
+  // 5) musiques
+  if (d.musiques !== false && questions.length) await etape('musiques', async () => {
+    const m = await choisirMusiques(g, normaliserQuiz({ titre: d.theme, description: d.public || '', questions }));
+    const parId = new Map(m.questions.map((x) => [x.id, x.musique]));
+    questions = questions.map((q) => (parId.has(q.id) ? { ...q, musique: parId.get(q.id) } : q));
+    return { instance: m.instance, detail: String(parId.size) };
+  });
+
+  return { questions, verifs, etapes };
 }
 
 /** L'IA lit les fiches des musiques et choisit la bande originale du quiz et la musique de chaque question */
-export async function choisirMusiques(cle: string, quiz: Quiz, modele?: string): Promise<{ bandeOriginale: Playlist; questions: { id: string; musique: string }[]; raison: string }> {
+export async function choisirMusiques(g: GestionIA, quiz: Quiz): Promise<{ bandeOriginale: Playlist; questions: { id: string; musique: string }[]; raison: string; instance: string }> {
   const qs = quiz.questions.filter((q) => q.type !== 'diapo').slice(0, 120);
-  if (!qs.length) return { bandeOriginale: 'melange', questions: [], raison: '' };
-  const idsQuestion = MUSIQUES.filter((m) => m.ambiances.includes('question')).map((m) => m.id);
+  if (!qs.length) return { bandeOriginale: 'melange', questions: [], raison: '', instance: '' };
   const schema = {
     type: 'OBJECT',
     properties: {
       bandeOriginale: { type: 'STRING', enum: PLAYLISTS },
       raison: { type: 'STRING' },
-      questions: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, musique: { type: 'STRING', enum: idsQuestion } }, required: ['id', 'musique'] } }
+      questions: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, musique: { type: 'STRING', enum: IDS_MUSIQUE_QUESTION } }, required: ['id', 'musique'] } }
     },
     required: ['bandeOriginale', 'questions']
   };
@@ -134,11 +310,12 @@ export async function choisirMusiques(cle: string, quiz: Quiz, modele?: string):
     `Questions (id | type | temps | difficulté | texte) :`,
     ...qs.map((q) => `${q.id} | ${q.type} | ${q.temps} s | ${q.difficulte || '-'} | ${q.texte.slice(0, 160)}`)
   ].join('\n');
-  const brut = await appelGemini(cle, modele, texte, schema, 0.4);
+  const { donnees: brut, instance } = await appelGemini(g, 'musiques', texte, schema, 0.4);
   const ids = new Set(qs.map((q) => q.id));
   return {
     bandeOriginale: PLAYLISTS.includes(brut?.bandeOriginale) ? brut.bandeOriginale : 'melange',
-    questions: (Array.isArray(brut?.questions) ? brut.questions : []).filter((x: any) => ids.has(x?.id) && idsQuestion.includes(x?.musique)).map((x: any) => ({ id: x.id, musique: x.musique })),
-    raison: typeof brut?.raison === 'string' ? brut.raison.slice(0, 400) : ''
+    questions: (Array.isArray(brut?.questions) ? brut.questions : []).filter((x: any) => ids.has(x?.id) && IDS_MUSIQUE_QUESTION.includes(x?.musique)).map((x: any) => ({ id: x.id, musique: x.musique })),
+    raison: typeof brut?.raison === 'string' ? brut.raison.slice(0, 400) : '',
+    instance: instance.nom
   };
 }

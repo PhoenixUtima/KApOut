@@ -5,9 +5,10 @@ import { appli, type EtatTunnel, type ParamsAppli } from '../lib/appli';
 import { reglerVolume, revelation, sonsBoutonsActifs, activerSonsBoutons } from '../lib/sons';
 import { T, erreur as texteErreur } from '../i18n';
 import { Icone } from '../composants/Icone';
+import { InstancesIA } from './InstancesIA';
 
 interface Props { notifier: (t: string, type?: 'ok' | 'erreur') => void }
-interface ParamsServeur { filtrePseudos: boolean; motsInterdits: string[]; geminiCle: string; aCleGemini: boolean; geminiModele: string; adresseIP: string; volume: number }
+interface ParamsServeur { filtrePseudos: boolean; motsInterdits: string[]; aCleGemini: boolean; geminiModele: string; adresseIP: string; volume: number }
 interface Reseau { cartes: { nom: string; adresse: string }[]; choisie: string; port: number; url: string; publique: string | null }
 
 export function Parametres({ notifier }: Props) {
@@ -19,12 +20,11 @@ export function Parametres({ notifier }: Props) {
   const [sonsBoutons, setSonsBoutons] = useState(sonsBoutonsActifs());
   const [adresseFixe, setAdresseFixe] = useState('');
   const [jetonFixe, setJetonFixe] = useState('');
-  const [cle, setCle] = useState('');
   const [mots, setMots] = useState('');
   const minuteur = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const charger = () => {
-    api<ParamsServeur>('/params').then((p) => { setPs(p); setCle(p.geminiCle); setMots((p.motsInterdits || []).join('\n')); });
+    api<ParamsServeur>('/params').then((p) => { setPs(p); setMots((p.motsInterdits || []).join('\n')); });
     api<Reseau>('/reseau').then(setReseau).catch(() => {});
     a?.params.get().then((x) => { setPa(x); setAdresseFixe(x.tunnelAdresse || ''); });
   };
@@ -95,7 +95,7 @@ export function Parametres({ notifier }: Props) {
           {a && pa && (
             <Ligne label={T.parametres.tunnelFixe} aide={T.parametres.tunnelFixeAide}>
               <div className="flex flex-col gap-2">
-                <input className="champ" placeholder="https://kapout.mondomaine.fr" value={adresseFixe} onChange={(e) => setAdresseFixe(e.target.value)} />
+                <input className="champ" placeholder="https://kapout.monnom.workers.dev" value={adresseFixe} onChange={(e) => setAdresseFixe(e.target.value)} />
                 <input className="champ" type="password" autoComplete="off" placeholder={pa.aJetonTunnel ? T.parametres.tunnelJetonEnregistre : T.parametres.tunnelJeton} value={jetonFixe} onChange={(e) => setJetonFixe(e.target.value)} />
                 <div className="flex gap-2">
                   <button className="btn btn-violet !py-2" onClick={async () => {
@@ -109,7 +109,7 @@ export function Parametres({ notifier }: Props) {
                     await a.params.set({ tunnelAdresse: '', tunnelJeton: '' }); setAdresseFixe(''); setJetonFixe(''); a.params.get().then(setPa);
                   }}>{T.parametres.tunnelOublier}</button>}
                 </div>
-                <span className="text-sm font-bold text-gray-500">{pa.aJetonTunnel && pa.tunnelAdresse ? T.parametres.tunnelModeFixe : T.parametres.tunnelModeTemporaire}</span>
+                <span className="text-sm font-bold text-gray-500">{pa.relais ? T.parametres.tunnelModeRelais : pa.aJetonTunnel && pa.tunnelAdresse ? T.parametres.tunnelModeFixe : T.parametres.tunnelModeTemporaire}</span>
               </div>
             </Ligne>
           )}
@@ -142,15 +142,11 @@ export function Parametres({ notifier }: Props) {
 
         {ps && (
           <Section titre={T.parametres.ia}>
-            <Ligne label={T.parametres.cle} aide={T.parametres.cleAide}>
-              <div className="flex gap-2">
-                <input className="champ font-mono" type="password" autoComplete="off" value={cle} placeholder="AIza…" onChange={(e) => setCle(e.target.value.trim())}
-                  onFocus={() => { if (cle.startsWith('••••')) setCle(''); }} />
-                <button className="btn btn-violet !py-2" disabled={cle.startsWith('••••')} onClick={async () => { await majServeur({ geminiCle: cle }); charger(); }}>{T.commun.enregistrer}</button>
-              </div>
+            <Ligne label={T.parametres.cles} aide={T.parametres.cleAide}>
+              <InstancesIA notifier={notifier} />
               <a className="btn btn-lien mt-1 text-sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer"><Icone nom="cle" /> {T.parametres.obtenirCle} <Icone nom="externe" taille="0.9em" /></a>
             </Ligne>
-            <Ligne label={T.parametres.modele}>
+            <Ligne label={T.parametres.modele} aide={T.parametres.modeleAide}>
               <input className="champ !w-64 font-mono" defaultValue={ps.geminiModele} placeholder="gemini-flash-latest"
                 onBlur={(e) => { if (e.target.value.trim() !== ps.geminiModele) majServeur({ geminiModele: e.target.value.trim() }); }} />
             </Ligne>

@@ -1,5 +1,7 @@
 // KApOut — réglages enregistrés dans parametres.json (à côté du dossier programme).
 import fs from 'fs';
+import crypto from 'crypto';
+import { ROLES_IA, type InstanceIA } from '@kapout/shared';
 
 export interface Parametres {
   cinematique: boolean;
@@ -11,18 +13,20 @@ export interface Parametres {
   adresseIP: string;            // carte réseau choisie (vide = automatique)
   filtrePseudos: boolean;
   motsInterdits: string[];      // ajoutés à la liste de base
-  geminiCle: string;
+  geminiCle: string;            // ancienne clé unique : reprise dans geminiInstances puis vidée
+  geminiInstances: InstanceIA[]; // plusieurs clés Gemini, chacune avec ses rôles et son compteur du jour
   geminiModele: string;
   tunnel: boolean;              // adresse publique Cloudflare au démarrage
   tunnelAdresse: string;        // tunnel nommé : adresse fixe (ex. https://kapout.mondomaine.fr)
   tunnelJeton: string;          // tunnel nommé : jeton du connecteur (vide = tunnel temporaire)
+  relaisCle: string;            // clé secrète auprès du relais Worker (*.workers.dev), créée automatiquement
   volume: number;               // 0 à 1
 }
 
 export const PARAMS_DEFAUT: Parametres = {
   cinematique: true, pleinEcran: false, port: 3456, raccourcis: false, pareFeu: false, dossierDonnees: '',
-  adresseIP: '', filtrePseudos: true, motsInterdits: [], geminiCle: '', geminiModele: 'gemini-flash-latest',
-  tunnel: false, tunnelAdresse: '', tunnelJeton: '', volume: 0.8
+  adresseIP: '', filtrePseudos: true, motsInterdits: [], geminiCle: '', geminiInstances: [], geminiModele: 'gemini-flash-latest',
+  tunnel: false, tunnelAdresse: '', tunnelJeton: '', relaisCle: '', volume: 0.8
 };
 
 export function lireParams(fichier: string): Parametres {
@@ -49,14 +53,41 @@ export function nettoyerParams(p: any): Parametres {
     adresseIP: s(p?.adresseIP, d.adresseIP, 50),
     filtrePseudos: b(p?.filtrePseudos, d.filtrePseudos),
     motsInterdits: Array.isArray(p?.motsInterdits) ? p.motsInterdits.filter((x: unknown) => typeof x === 'string' && x.trim()).map((x: string) => x.trim().slice(0, 40)).slice(0, 500) : [],
-    geminiCle: s(p?.geminiCle, d.geminiCle, 200).trim(),
+    geminiCle: '',
+    geminiInstances: instances(p?.geminiInstances, s(p?.geminiCle, '', 200).trim()),
     geminiModele: s(p?.geminiModele, d.geminiModele, 80).trim() || d.geminiModele,
     tunnel: b(p?.tunnel, d.tunnel),
     tunnelAdresse: adresseTunnel(p?.tunnelAdresse),
     tunnelJeton: s(p?.tunnelJeton, d.tunnelJeton, 2000).replace(/[^A-Za-z0-9_\-=.]/g, ''),
+    relaisCle: typeof p?.relaisCle === 'string' && /^[a-f0-9]{64}$/.test(p.relaisCle) ? p.relaisCle : crypto.randomBytes(32).toString('hex'),
     volume: typeof p?.volume === 'number' && p.volume >= 0 && p.volume <= 1 ? p.volume : d.volume
   };
 }
+
+/** nettoie la liste des instances IA ; l'ancienne clé unique devient « Clé 1 » (tous les rôles) */
+export function instances(v: unknown, ancienne = ''): InstanceIA[] {
+  const s = (x: unknown, max: number) => (typeof x === 'string' ? x.trim().slice(0, max) : '');
+  const l: InstanceIA[] = (Array.isArray(v) ? v : []).slice(0, 20).map((i: any, k: number) => ({
+    id: /^[a-z0-9]{4,20}$/.test(i?.id) ? i.id : crypto.randomBytes(5).toString('hex'),
+    nom: s(i?.nom, 40) || `Clé ${k + 1}`,
+    cle: s(i?.cle, 200),
+    modele: /^gemini[\w.-]*$/i.test(s(i?.modele, 80)) ? s(i?.modele, 80) : '',
+    limite: Number.isFinite(+i?.limite) && +i.limite >= 1 ? Math.min(100000, Math.round(+i.limite)) : 250,
+    roles: Array.isArray(i?.roles) ? ROLES_IA.filter((r) => i.roles.includes(r)) : [...ROLES_IA],
+    actif: i?.actif !== false,
+    jour: s(i?.jour, 10),
+    appels: Number.isFinite(+i?.appels) && +i.appels >= 0 ? Math.round(+i.appels) : 0,
+    sature: i?.sature === true,
+    erreur: s(i?.erreur, 40)
+  })).filter((i) => i.cle);
+  if (ancienne && !l.some((i) => i.cle === ancienne)) {
+    l.unshift({ id: crypto.randomBytes(5).toString('hex'), nom: 'Clé 1', cle: ancienne, modele: '', limite: 250, roles: [...ROLES_IA], actif: true, jour: '', appels: 0, sature: false, erreur: '' });
+  }
+  return l;
+}
+
+/** adresse d'un relais Worker (relais/ du dépôt) plutôt que d'un tunnel nommé */
+export const estRelais = (adresse: string) => /\.workers\.dev$/i.test(adresse);
 
 /** « kapout.exemple.fr » ou « https://kapout.exemple.fr/ » → « https://kapout.exemple.fr » ; invalide → '' */
 export function adresseTunnel(v: unknown): string {

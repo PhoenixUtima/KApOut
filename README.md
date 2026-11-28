@@ -7,7 +7,8 @@ Quiz en temps réel pour la classe, les soirées ou les formations : l'animateur
 - **Musiques** originales composées et rendues avec FL Studio (`scripts/musique/`) : 29 morceaux (≈ 55 min) aux styles et rythmes variés — funk, disco, jazz, bossa, manouche, house, drum & bass, trap, lo-fi, ambient, rock, blues, metal — en 5 bandes originales (Mélange, Funk, Jazz, Électro, Rock). Chaque morceau a une fiche (tempo, énergie, tension, ambiance) : l'IA choisit la bande originale du quiz et la musique de chaque question. Petits sons sur les boutons (désactivables).
 - **8 types de cartes** : quiz (choix unique ou multiple), vrai/faux, réponse à taper, curseur, puzzle, sondage, nuage de mots, diapositive.
 - **Médias** : images (PC ou lien, converties en WebP) et vidéos YouTube (début/fin, chrono pendant ou après la vidéo).
-- **IA** : génération de questions avec Gemini (clé gratuite à mettre dans Paramètres).
+- **IA** : génération de questions avec Gemini (clés gratuites dans Paramètres). Plusieurs clés possibles, chacune avec ses rôles (rédaction, vérification, images, sons, musiques) et son % d'utilisation du jour : pour chaque tâche, la clé la moins utilisée travaille. Nombre de questions choisi par niveau (facile / moyenne / difficile), re-vérification par une autre IA, images et bruitages libres trouvés sur Wikimedia Commons.
+- **Adresse publique** : tunnel Cloudflare temporaire, ou adresse fixe gratuite avec le relais `relais/` (Cloudflare Worker en `*.workers.dev`).
 - **Rapports** : un JSON et un CSV (Excel) par partie.
 
 ## Utilisation

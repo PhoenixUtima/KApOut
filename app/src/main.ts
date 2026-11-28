@@ -12,7 +12,7 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { spawn } from 'child_process';
-import { lireParams, ecrireParams, nettoyerParams, type Parametres } from './parametres';
+import { lireParams, ecrireParams, nettoyerParams, estRelais, type Parametres } from './parametres';
 import { creerServeur } from './server/serveur';
 import { Tunnel } from './tunnel';
 
@@ -41,6 +41,8 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 /* ---------- réglages ---------- */
 let params: Parametres = lireParams(CONF);
 const enregistrer = () => ecrireParams(CONF, params);
+// la clé du relais doit rester la même d'un lancement à l'autre : on l'écrit dès qu'elle vient d'être créée
+try { if (fs.existsSync(CONF) && !fs.readFileSync(CONF, 'utf8').includes(params.relaisCle)) enregistrer(); } catch {}
 if (!fs.existsSync(CONF)) enregistrer();
 
 /* ---------- dossier des données ---------- */
@@ -79,8 +81,13 @@ function installerExemples() {
 }
 
 /* ---------- raccourcis Bureau + menu Démarrer + dossier de l'appli (premier lancement) ---------- */
+/** exe lancé depuis build\KApOut\programme du dépôt */
+const copieDeTest = () => /[\\/]build[\\/]KApOut[\\/]programme[\\/]/i.test(process.execPath);
+
 function creerRaccourcis() {
   if (!app.isPackaged || params.raccourcis) return;
+  // copie de test dans le dépôt (build\KApOut) : ne jamais toucher aux raccourcis ni au pare-feu de la vraie installation
+  if (copieDeTest()) return;
   const cibles = [
     path.join(app.getPath('desktop'), NOM + '.lnk'),
     path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', NOM + '.lnk')
@@ -115,7 +122,7 @@ function autoriserPareFeu(): Promise<boolean> {
 }
 
 async function questionPareFeu() {
-  if (!app.isPackaged || params.pareFeu) return;
+  if (!app.isPackaged || params.pareFeu || copieDeTest()) return;
   const r = await dialog.showMessageBox({
     type: 'info', title: NOM, icon: ICONE,
     message: 'Autoriser KApOut sur le réseau local ?',
@@ -193,7 +200,7 @@ const fenetreDe = (e: Electron.IpcMainInvokeEvent) => BrowserWindow.fromWebConte
 
 ipcMain.handle('params:get', () => ({
   cinematique: params.cinematique, pleinEcran: params.pleinEcran, port: params.port, portActuel: port,
-  tunnel: params.tunnel, tunnelAdresse: params.tunnelAdresse, aJetonTunnel: !!params.tunnelJeton, dossier: racine(), dossierPerso: !!params.dossierDonnees, version: app.getVersion(), appli: app.isPackaged
+  tunnel: params.tunnel, tunnelAdresse: params.tunnelAdresse, aJetonTunnel: !!params.tunnelJeton, relais: estRelais(params.tunnelAdresse), dossier: racine(), dossierPerso: !!params.dossierDonnees, version: app.getVersion(), appli: app.isPackaged
 }));
 ipcMain.handle('params:set', (e, p: Partial<Parametres>) => {
   const permis: (keyof Parametres)[] = ['cinematique', 'pleinEcran', 'port', 'tunnelAdresse', 'tunnelJeton'];
@@ -226,11 +233,12 @@ ipcMain.handle('donnees:choisir', async (e) => {
 });
 ipcMain.handle('donnees:defaut', () => { params.dossierDonnees = ''; enregistrer(); serveur.stockage.preparer(); return racine(); });
 ipcMain.handle('parefeu:autoriser', () => autoriserPareFeu());
-const tunnelFixe = () => (params.tunnelJeton && params.tunnelAdresse ? { jeton: params.tunnelJeton, adresse: params.tunnelAdresse } : undefined);
+const tunnelFixe = () => (params.tunnelJeton && params.tunnelAdresse && !estRelais(params.tunnelAdresse) ? { jeton: params.tunnelJeton, adresse: params.tunnelAdresse } : undefined);
+const tunnelRelais = () => (params.tunnelAdresse && estRelais(params.tunnelAdresse) ? { adresse: params.tunnelAdresse, cle: params.relaisCle } : undefined);
 ipcMain.handle('tunnel:etat', () => tunnel.etat());
 ipcMain.handle('tunnel:activer', async (e, v: boolean) => {
   params.tunnel = !!v; enregistrer();
-  if (v) await tunnel.demarrer(port, (et) => fenetre?.webContents.send('tunnel:etat', et), tunnelFixe());
+  if (v) await tunnel.demarrer(port, (et) => fenetre?.webContents.send('tunnel:etat', et), tunnelFixe(), tunnelRelais());
   else tunnel.arreter();
   return tunnel.etat();
 });
@@ -262,7 +270,7 @@ if (!app.requestSingleInstanceLock()) {
       dialog.showMessageBox({ type: 'warning', title: NOM, message: `Le port ${params.port} est déjà utilisé.`, detail: `KApOut utilise le port ${port} pour cette fois. Vous pouvez choisir un autre port dans Paramètres.` });
     }
     creerFenetre(true);
-    if (params.tunnel) tunnel.demarrer(port, (et) => fenetre?.webContents.send('tunnel:etat', et), tunnelFixe()).catch(() => {});
+    if (params.tunnel) tunnel.demarrer(port, (et) => fenetre?.webContents.send('tunnel:etat', et), tunnelFixe(), tunnelRelais()).catch(() => {});
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => { tunnel.arreter(); serveur.arreter(); });

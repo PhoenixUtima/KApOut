@@ -1,0 +1,6 @@
+{
+  "name": "kapout-relais",
+  "private": true,
+  "description": "Relais Cloudflare Worker : adresse fixe pour KApOut (renvoie vers le tunnel temporaire de l'appli)",
+  "scripts": { "deploy": "wrangler deploy" }
+}

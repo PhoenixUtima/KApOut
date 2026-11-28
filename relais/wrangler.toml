@@ -1,0 +1,15 @@
+# Relais KApOut : adresse fixe https://kapout.<sous-domaine>.workers.dev
+# Déployer : npx wrangler deploy (dans ce dossier)
+name = "kapout"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+# mémorise l'adresse du tunnel temporaire de l'appli (un seul objet, nommé « hote »)
+[[durable_objects.bindings]]
+name = "HOTE"
+class_name = "Hote"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hote"]

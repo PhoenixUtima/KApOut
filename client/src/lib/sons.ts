@@ -137,6 +137,31 @@ export function musique(nom: NomMusique, liste: Playlist = playlist, impose?: st
   if (nom) piste = jouer(nom, impose);
 }
 
+/** bruitage d'une question (medias/…) : la musique baisse pendant le son, 15 s au plus */
+let bruitageEnCours: HTMLAudioElement | null = null;
+export function bruitage(src: string) {
+  const a = audio();
+  if (!a) return;
+  const { c, m } = a;
+  bruitageEnCours?.pause();
+  const el = new Audio('/' + src.replace(/^\/+/, ''));
+  bruitageEnCours = el;
+  const g = c.createGain();
+  g.gain.value = 0.9;
+  try { c.createMediaElementSource(el).connect(g); } catch { return; }
+  g.connect(m);
+  const p = piste;
+  const baisser = (v: number) => { if (p) { p.g.gain.cancelScheduledValues(c.currentTime); p.g.gain.setTargetAtTime(v, c.currentTime, 0.15); } };
+  const fin = () => {
+    if (bruitageEnCours === el) bruitageEnCours = null;
+    el.pause(); el.src = ''; g.disconnect();
+    if (piste === p) baisser(GAIN_MUSIQUE);
+  };
+  el.addEventListener('ended', fin, { once: true });
+  setTimeout(fin, 15000);
+  el.play().then(() => baisser(GAIN_MUSIQUE * 0.3)).catch(fin);
+}
+
 /* ---------------- effets ---------------- */
 
 /** petit « clac » mécanique des boutons (désactivable dans les paramètres) */

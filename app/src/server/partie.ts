@@ -681,6 +681,7 @@ export class Partie {
       temps: q.temps, points: q.points, chronoApresVideo: !!q.chronoApresVideo && q.media?.type === 'youtube'
     };
     if (q.musique) p.musique = q.musique;
+    if (q.son) p.son = q.son;
     if (q.reponses) p.reponses = q.reponses.map((r) => r.texte);
     if (q.type === 'quiz' && q.multiple) { p.multiple = true; p.nbAttendu = (q.reponses || []).filter((r) => r.correcte).length; }
     if (q.curseur) p.curseur = { min: q.curseur.min, max: q.curseur.max, pas: q.curseur.pas, unite: q.curseur.unite };

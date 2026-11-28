@@ -52,6 +52,8 @@ export interface Question {
   difficulte?: Difficulte;
   /** musique de la question (id du catalogue MUSIQUES) ; absente = la playlist de la partie */
   musique?: string;
+  /** bruitage lié à la question (medias/xxx.ogg…), joué sur l'écran au début de la question */
+  son?: string;
 }
 
 /* ---------------- mode jeu de plateau ---------------- */

@@ -80,6 +80,16 @@ function useSonsPartie(vue: VueHote, actif: boolean, socket: SocketK) {
   }, [actif, vue.phase, vue.options.musique, vue.options.playlist, vue.pause, vue.question?.musique]);
 
   useEffect(() => () => sons.musique(''), []);
+  // bruitage de la question (trouvé par l'IA) : une fois, quand la question apparaît
+  const sonJoue = useRef('');
+  useEffect(() => {
+    const q = vue.question;
+    if (!actif || !q?.son || (vue.phase !== 'annonce' && vue.phase !== 'reponses')) return;
+    const cle = `${vue.question?.index}:${q.son}`;
+    if (sonJoue.current === cle) return;
+    sonJoue.current = cle;
+    sons.bruitage(q.son);
+  }, [actif, vue.phase, vue.question?.son, vue.question?.index]);
 
   useEffect(() => {
     if (!actif) return;

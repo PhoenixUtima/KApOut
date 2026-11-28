@@ -294,6 +294,7 @@ export function normaliserQuiz(x: any): Quiz {
     if (typeof y?.description === 'string') n.description = str(y.description, 1000);
     if (estDifficulte(y?.difficulte)) n.difficulte = y.difficulte;
     if (ficheMusique(y?.musique)?.ambiances.includes('question')) n.musique = y.musique;
+    if (typeof y?.son === 'string' && /^medias\/[\w.-]+\.(ogg|oga|mp3|wav|webm|flac)$/i.test(y.son)) n.son = y.son;
     n = adapterType(n, type);
     if (type === 'vraifaux' && Array.isArray(y?.reponses)) {
       const vrai = !!y.reponses[0]?.correcte;
