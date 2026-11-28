@@ -12,7 +12,7 @@ import {
 import { Partie, type Notification } from './partie';
 import { Stockage } from './stockage';
 import { cartesReseau, adresseLocale } from './reseau';
-import { genererQuestions, choisirMusiques, type GestionIA } from './ia';
+import { genererQuestions, choisirMusiques, verifierQuiz, type GestionIA } from './ia';
 import { instances as nettoyerInstances } from '../parametres';
 import type { Parametres } from '../parametres';
 
@@ -197,6 +197,9 @@ export function creerServeur(ctx: Contexte) {
 
   api.post('/ia/generer', (req, res) => envoyer(res, async () => {
     return await genererQuestions(gestion, req.body || {}, medias);
+  }));
+  api.post('/ia/verifier', (req, res) => envoyer(res, async () => {
+    return await verifierQuiz(gestion, normaliserQuiz(req.body || {}));
   }));
   api.post('/ia/musiques', (req, res) => envoyer(res, async () => {
     return await choisirMusiques(gestion, normaliserQuiz(req.body || {}));

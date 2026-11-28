@@ -254,6 +254,88 @@ const resume = (q: Question) => {
   return `${q.texte} → ${rep}`;
 };
 
+const SCHEMA_VERIF = {
+  type: 'OBJECT',
+  properties: { questions: { type: 'ARRAY', items: { type: 'OBJECT', properties: { ...PROPRIETES_QUESTION, statut: { type: 'STRING', enum: ['ok', 'corrigee', 'douteuse'] }, remarque: { type: 'STRING' } }, required: ['type', 'texte', 'difficulte', 'reponses', 'statut'] } } },
+  required: ['questions']
+};
+const CHAMPS_CONTENU = ['reponses', 'acceptees', 'curseur', 'elements'] as const;
+
+/** contenu corrigé par l'IA, réglages de la question d'origine gardés (id, média, temps, points, musique…) */
+function fusionner(orig: Question, c: Question): Question {
+  // difficulté : corrigée seulement si la question en avait une (sinon l'IA en inventerait une)
+  const n: any = { ...orig, type: c.type, texte: c.texte, difficulte: orig.difficulte ? c.difficulte ?? orig.difficulte : undefined };
+  if (!n.difficulte) delete n.difficulte;
+  for (const k of CHAMPS_CONTENU) { if (c[k] !== undefined) n[k] = c[k]; else delete n[k]; }
+  if (n.type !== 'quiz') delete n.multiple;
+  return n;
+}
+const contenu = (q: Question) => JSON.stringify([q.type, q.texte, q.difficulte, ...CHAMPS_CONTENU.map((k) => q[k])]);
+
+/**
+ * Vérifie un lot de questions (30 au plus) : faits, bonne réponse unique, orthographe, niveau, doublons.
+ * Renvoie les questions (corrigées ou d'origine, mêmes id) et le statut de chacune.
+ */
+async function verifierLot(g: GestionIA, lot: Question[], contexte: string, eviter?: string): Promise<{ questions: Question[]; verifs: VerifIA[]; instance: InstanceIA }> {
+  const texte = [
+    `Tu es le vérificateur d'un quiz en français (${contexte}). Voici les questions (JSON).`,
+    `Vérifie CHACUNE : faits exacts, une seule bonne réponse (sauf sondage), mauvaises réponses vraiment fausses, niveau de difficulté juste, orthographe, question compréhensible sans ambiguïté.`,
+    `Renvoie TOUTES les questions dans le MÊME ordre et le même format. statut : "ok" (rien à changer), "corrigee" (tu as corrigé, explique en une phrase dans remarque), "douteuse" (tu n'es pas sûr des faits : explique dans remarque).`,
+    `Règles des types :`, ...REGLES_TYPES,
+    JSON.stringify(lot.map(({ id, media, temps, points, musique, son, chronoApresVideo, description, ...q }) => q))
+  ].join('\n');
+  const v = await appelGemini(g, 'verification', texte, SCHEMA_VERIF, 0.2, eviter);
+  const brut: any[] = Array.isArray(v.donnees?.questions) ? v.donnees.questions : [];
+  if (brut.length !== lot.length) throw new Error('reponseIllisible');
+  const questions = brut.map((b, i) => {
+    // une question abîmée par la vérification (curseur, propositions disparues…) : on garde la version d'origine
+    const r = reparerQuestion(b);
+    if (!r) return lot[i];
+    const n = normaliserQuiz({ titre: 'v', questions: [{ ...r, temps: lot[i].temps, points: lot[i].points }] }).questions[0];
+    return n.texte.trim() ? fusionner(lot[i], n) : lot[i];
+  });
+  const verifs = brut.map((x, i): VerifIA => ({
+    id: lot[i].id,
+    statut: ['ok', 'corrigee', 'douteuse'].includes(x?.statut) ? x.statut : 'ok',
+    remarque: typeof x?.remarque === 'string' ? x.remarque.slice(0, 300) : ''
+  }));
+  return { questions, verifs, instance: v.instance };
+}
+
+export interface ResultatVerifQuiz {
+  id: string;
+  statut: 'ok' | 'corrigee' | 'douteuse' | 'echec';
+  remarque: string;
+  /** version corrigée proposée (null = rien à changer) */
+  correction: Question | null;
+}
+
+/** Vérifie toutes les questions d'un quiz existant, par lots de 20 ; rien n'est modifié ici, l'animateur choisit ensuite. */
+export async function verifierQuiz(g: GestionIA, quiz: Quiz): Promise<{ resultats: ResultatVerifQuiz[]; instances: string[] }> {
+  const aVerifier = quiz.questions.filter((q) => q.texte.trim() && q.type !== 'diapo' && q.type !== 'nuage');
+  const contexte = `titre : ${quiz.titre}${quiz.description ? `, description : ${quiz.description.slice(0, 300)}` : ''}`;
+  const resultats: ResultatVerifQuiz[] = [];
+  const instances = new Set<string>();
+  let erreur: unknown = null;
+  for (let i = 0; i < aVerifier.length; i += 20) {
+    const lot = aVerifier.slice(i, i + 20);
+    try {
+      const v = await verifierLot(g, lot, contexte);
+      instances.add(v.instance.nom);
+      lot.forEach((q, k) => {
+        const c = v.questions[k], s = v.verifs[k];
+        const change = contenu(c) !== contenu(q);
+        resultats.push({ id: q.id, statut: s.statut === 'douteuse' ? 'douteuse' : change ? 'corrigee' : 'ok', remarque: s.remarque, correction: change ? c : null });
+      });
+    } catch (e) {
+      erreur = e;
+      for (const q of lot) resultats.push({ id: q.id, statut: 'echec', remarque: '', correction: null });
+    }
+  }
+  if (erreur && !resultats.some((r) => r.statut !== 'echec')) throw erreur;
+  return { resultats, instances: [...instances] };
+}
+
 /** Génère des questions en faisant travailler les instances chacune sur son rôle */
 export async function genererQuestions(g: GestionIA, d: DemandeIA, medias?: OutilsMedias): Promise<{ questions: Question[]; verifs: VerifIA[]; etapes: EtapeIA[] }> {
   const r = repartitionDemande(d);
@@ -312,26 +394,9 @@ export async function genererQuestions(g: GestionIA, d: DemandeIA, medias?: Outi
 
   // 2) re-vérification par une autre instance si possible
   if (d.verifier !== false && questions.length) await etape('verification', async () => {
-    const schema = {
-      type: 'OBJECT',
-      properties: { questions: { type: 'ARRAY', items: { type: 'OBJECT', properties: { ...PROPRIETES_QUESTION, statut: { type: 'STRING', enum: ['ok', 'corrigee', 'douteuse'] }, remarque: { type: 'STRING' } }, required: ['type', 'texte', 'difficulte', 'reponses', 'statut'] } } },
-      required: ['questions']
-    };
-    const texte = [
-      `Tu es le vérificateur d'un quiz en français (thème : ${d.theme}${d.public ? `, public : ${d.public}` : ''}). Une autre IA a écrit les questions ci-dessous (JSON).`,
-      `Vérifie CHACUNE : faits exacts, une seule bonne réponse (sauf sondage), mauvaises réponses vraiment fausses, niveau de difficulté juste, orthographe, question compréhensible sans ambiguïté.`,
-      `Renvoie TOUTES les questions dans le MÊME ordre et le même format. statut : "ok" (rien à changer), "corrigee" (tu as corrigé, explique en une phrase dans remarque), "douteuse" (tu n'es pas sûr des faits : explique dans remarque).`,
-      `Règles des types :`, ...REGLES_TYPES,
-      JSON.stringify(questions.map(({ id, media, temps: _t, points, musique, ...q }) => q))
-    ].join('\n');
-    const v = await appelGemini(g, 'verification', texte, schema, 0.2, red.instance.id);
-    const brut: any[] = Array.isArray(v.donnees?.questions) ? v.donnees.questions : [];
-    if (brut.length !== questions.length) throw new Error('reponseIllisible');
-    // une question abîmée par la vérification (curseur, propositions disparues…) : on garde la version d'origine
-    const corrigees = nettoyer(brut.map((b, i) => (reparerQuestion(b) ? b : questions[i])), temps, defaut);
-    if (corrigees.length !== questions.length) throw new Error('reponseIllisible');
-    questions = questions.map((q, i) => ({ ...corrigees[i], id: q.id }));
-    verifs = brut.map((x, i) => ({ id: questions[i].id, statut: ['ok', 'corrigee', 'douteuse'].includes(x?.statut) ? x.statut : 'ok', remarque: typeof x?.remarque === 'string' ? x.remarque.slice(0, 300) : '' }));
+    const v = await verifierLot(g, questions, `thème : ${d.theme}${d.public ? `, public : ${d.public}` : ''}`, red.instance.id);
+    questions = v.questions;
+    verifs = v.verifs;
     // une correction peut créer un doublon : on le retire
     const apres = sansDoublons(questions);
     if (apres.retirees.length) { questions = apres.gardees; verifs = verifs.filter((x) => questions.some((q) => q.id === x.id)); }

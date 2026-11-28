@@ -206,6 +206,21 @@ export const fr = {
     allerParametres: 'Ouvrir les paramètres', internet: 'Cette fonction a besoin d’Internet.',
     doublonQuiz: 'Doublon : déjà dans le quiz', doublonDe: (n: number) => `Doublon de la question ${n}`
   },
+  verif: {
+    bouton: 'Vérifier le quiz', aide: 'Cherche les doublons et fait relire toutes les questions par l’IA (faits, bonne réponse, orthographe, niveau)',
+    titre: 'Vérifier le quiz avec l’IA',
+    intro: (n: number) => `L’IA va relire ${n} question${n > 1 ? 's' : ''} : faits exacts, une seule bonne réponse, mauvaises réponses vraiment fausses, orthographe, niveau de difficulté. Rien n’est modifié sans ton accord.`,
+    doublonsTrouves: (n: number) => `${n} doublon${n > 1 ? 's' : ''} déjà repéré${n > 1 ? 's' : ''} dans le quiz.`,
+    quota: (n: number) => `Utilise ${n} demande${n > 1 ? 's' : ''} à l’IA (20 questions par demande).`,
+    lancer: 'Lancer la vérification', enCours: 'L’IA relit les questions…',
+    bilan: (c: number, d: number, dbl: number, ok: number) => `${c} corrigée${c > 1 ? 's' : ''} · ${d} douteuse${d > 1 ? 's' : ''} · ${dbl} doublon${dbl > 1 ? 's' : ''} · ${ok} sans remarque`,
+    toutBon: 'Aucune remarque : toutes les questions ont l’air justes.',
+    questionN: (n: number) => `Question ${n}`, avant: 'Avant', apres: 'Correction proposée',
+    statut: { ok: 'Vérifiée', corrigee: 'Corrigée', douteuse: 'Douteuse', echec: 'Pas vérifiée (erreur de l’IA)' } as Record<string, string>,
+    appliquer: 'Appliquer la correction', supprimer: 'Supprimer la question',
+    valider: (c: number, s: number) => `Appliquer (${c} correction${c > 1 ? 's' : ''}, ${s} suppression${s > 1 ? 's' : ''})`,
+    applique: (c: number, s: number) => `${c} correction${c > 1 ? 's' : ''} appliquée${c > 1 ? 's' : ''}, ${s} question${s > 1 ? 's' : ''} supprimée${s > 1 ? 's' : ''}`
+  },
   instancesIA: {
     aucune: 'Aucune clé : ajoute au moins une clé Gemini pour utiliser l’IA.',
     ajouter: 'Ajouter', ajoutee: 'Clé ajoutée', active: 'Active', remettre: 'Remettre le compteur du jour à zéro',

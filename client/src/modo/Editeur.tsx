@@ -17,6 +17,7 @@ import { bloc } from "../composants/Formes";
 import { EditeurQuestion } from './EditeurQuestion';
 import { EditeurPlateau, ChoixDifficulte } from './EditeurPlateau';
 import { ModaleIA } from './ModaleIA';
+import { ModaleVerif } from './ModaleVerif';
 import { ModaleMedia } from './ModaleMedia';
 import { Icone } from '../composants/Icone';
 
@@ -31,6 +32,7 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
   const [etat, setEtat] = useState<'ok' | 'attente' | 'enreg' | 'erreur'>('ok');
   const [reglages, setReglages] = useState(false);
   const [ia, setIa] = useState(false);
+  const [verif, setVerif] = useState(false);
   const [ajout, setAjout] = useState(false);
   const [iaMusique, setIaMusique] = useState(false);
   /** l'IA lit les fiches des musiques et choisit la bande originale + la musique de chaque question */
@@ -133,6 +135,7 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
         <span className={'text-sm font-bold ' + (etat === 'erreur' ? 'text-[#e21b3c]' : 'text-gray-400')}>
           {etat === 'ok' ? '✓ ' + T.commun.enregistre : etat === 'erreur' ? T.commun.erreur : T.commun.enregistrement}
         </span>
+        <button className="btn btn-gris !py-2" onClick={() => setVerif(true)} title={T.verif.aide}><Icone nom="bouclier" /> {T.verif.bouton}</button>
         <button className="btn btn-gris !py-2" onClick={() => setIa(true)}><Icone nom="etincelle" /> {T.editeur.ia}</button>
         <button className="btn btn-violet !py-2" onClick={() => sortir(() => onJouer(quiz.id))} title={incompletes ? T.modo.incompletes(incompletes) : undefined}>▶ {T.editeur.tester}</button>
         <button className="btn btn-vert !py-2" onClick={() => sortir(onRetour)}>{T.commun.enregistrer}</button>
@@ -240,6 +243,7 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
       </Modale>
 
       <ModaleReglages ouverte={reglages} onFermer={() => setReglages(false)} quiz={quiz} modifier={modifier} notifier={notifier} iaMusique={iaMusique} onIaMusique={choisirMusiquesIA} />
+      <ModaleVerif ouverte={verif} onFermer={() => setVerif(false)} quiz={quiz} modifier={modifier} notifier={notifier} onParametres={() => sortir(onParametres)} />
       <ModaleIA ouverte={ia} onFermer={() => setIa(false)} onParametres={() => sortir(onParametres)} existantes={quiz.questions}
         onAjouter={(nouvelles) => {
           // remplace la question vide du nouveau quiz plutôt que de la garder

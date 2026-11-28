@@ -122,3 +122,35 @@ describe('reparerReponses (propositions oubliées par l\'IA)', () => {
     expect(reparerQuestion(q({ type: 'curseur', reponses: [], curseur: { min: 0, max: 600, pas: 1, unite: 'm', bonne: 330, tolerance: 10 } })).curseur.bonne).toBe(330);
   });
 });
+
+describe('verifierQuiz (quiz existant)', () => {
+  it('propose les corrections sans toucher aux réglages, signale les douteuses, ignore les diapos', async () => {
+    const { verifierQuiz } = await import('../app/src/server/ia');
+    const { normaliserQuiz } = await import('@kapout/shared');
+    const quiz = normaliserQuiz({ titre: 'Kaamelott', questions: [
+      { id: 'a', type: 'quiz', texte: 'Qui est le roi ?', temps: 30, points: 'double', reponses: [{ texte: 'Arthur', correcte: true }, { texte: 'Perceval', correcte: false }] },
+      { id: 'b', type: 'quiz', texte: 'Qui dit « C’est pas faux » ?', reponses: [{ texte: 'Karadoc', correcte: true }, { texte: 'Perceval', correcte: false }] },
+      { id: 'c', type: 'diapo', texte: 'Pause' },
+      { id: 'd', type: 'vraifaux', texte: 'Merlin est un enchanteur', reponses: [{ texte: 'Vrai', correcte: true }, { texte: 'Faux', correcte: false }] }
+    ] });
+    const reponse = { questions: [
+      { type: 'quiz', texte: 'Qui est le roi ?', difficulte: 'moyen', reponses: [{ texte: 'Arthur', correcte: true }, { texte: 'Perceval', correcte: false }], statut: 'ok' },
+      { type: 'quiz', texte: 'Qui dit « C’est pas faux » ?', difficulte: 'moyen', reponses: [{ texte: 'Perceval', correcte: true }, { texte: 'Karadoc', correcte: false }], statut: 'corrigee', remarque: 'C’est Perceval.' },
+      { type: 'vraifaux', texte: 'Merlin est un enchanteur', difficulte: 'facile', reponses: [], statut: 'douteuse', remarque: 'Pas sûr.' }
+    ] };
+    let envoye = '';
+    const ancien = globalThis.fetch;
+    globalThis.fetch = (async (_u: any, o: any) => { envoye = o.body; return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(reponse) }] } }] }), { status: 200 }); }) as any;
+    try {
+      const g = { liste: () => [{ id: 'i1', nom: 'IA 1', cle: 'k', modele: 'gemini-flash-latest', limite: 0, roles: ['verification'], actif: true } as any], modeleDefaut: () => '', noter: () => {} };
+      const r = await verifierQuiz(g, quiz);
+      expect(envoye).not.toContain('Pause');
+      expect(r.resultats.map((x) => [x.id, x.statut])).toEqual([['a', 'ok'], ['b', 'corrigee'], ['d', 'douteuse']]);
+      const b = r.resultats[1].correction!;
+      expect(b.id).toBe('b');
+      expect(b.reponses?.find((x) => x.correcte)?.texte).toBe('Perceval');
+      expect(r.resultats[0].correction).toBeNull();
+      expect(r.resultats[2].correction).toBeNull(); // vrai/faux sans réponse : réparation impossible → version d'origine gardée
+    } finally { globalThis.fetch = ancien; }
+  });
+});
