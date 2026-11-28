@@ -15,6 +15,7 @@ Quiz temps réel façon « jeu télé » (nom, logo et musiques originaux : ne j
 
 ## Règles de score (tests dans `tests/regles.test.ts`)
 Plateau, règles de base automatiques (`ReglagePlateau.auto`, par défaut) : jet de dé → le pion avance → question / bonus / malus selon la case → récompense → joueur suivant (minuteurs dans partie.ts ; une action manuelle de l'animateur annule l'étape en attente).
+Déplacements case par case : `deplacement()` / `cheminVers()` (shared/src/regles.ts) donnent le trajet, envoyé dans `PionPlateau.trajet` ; `Plateau.tsx` l'anime (`DUREE_UN_PAS` par case) et le serveur attend d'autant avant la suite. Objectif « tours » = plateau en boucle (`Partie.boucle`, `PionPlateau.tours`). Dé physique : `hote:plateauDe { valeur }` ; double-clic sur une case : `hote:plateauAller` (en boucle on avance toujours, puis la case décide si règles auto). Récompense « Cases + » = 0 par défaut. Formes de pion (`FORMES_PION`, dessinées dans `Pion.tsx`) choisies par le joueur (`joueur:pion`) ; en équipe, dernier choix d'un membre. Le téléphone reçoit le plateau complet (`VueJoueur.plateau`).
 `round(1000 × (1 − (t/limite)/2))`, ×2 en double points, × le multiplicateur de difficulté de la case en mode plateau, bonus de série +100 par bonne réponse d'affilée (max +500). Choix multiple : il faut exactement l'ensemble juste.
 
 ## Vérifier un changement

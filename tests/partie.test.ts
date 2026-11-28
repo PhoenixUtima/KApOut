@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Partie, DUREE_ANNONCE } from '../app/src/server/partie';
 const DUREE_AUTO = 10000;
-import { nouveauQuiz, nouvelleQuestion, adapterType, plateauParDefaut, type Quiz, type Question, type Rapport } from '@kapout/shared';
+import { nouveauQuiz, nouvelleQuestion, adapterType, plateauParDefaut, DUREE_UN_PAS, type Quiz, type Question, type Rapport } from '@kapout/shared';
 
 function q(texte: string, bonnes: number[] = [0], temps = 20, extra: Partial<Question> = {}): Question {
   return {
@@ -271,7 +271,7 @@ describe('mode jeu de plateau', () => {
     expect(p.repondre(b.joueur.id, p.numero, [0])).toBe('pasTonTour');
     expect(p.repondre(a.joueur.id, p.numero, [0])).toBeNull();
     expect(p.phase).toBe('resultats'); // le seul joueur attendu a répondu
-    expect(p.vueHote().plateau?.dernierResultat).toEqual({ pion: a.joueur.id, correcte: true, difficulte: 'difficile', cases: 3 }); // case 3 = difficile
+    expect(p.vueHote().plateau?.dernierResultat).toEqual({ pion: a.joueur.id, correcte: true, difficulte: 'difficile', cases: 0 }); // case 3 = difficile, pas d'avance par défaut
     expect(p.vueHote().plateau?.gagnant).toBeNull();
     p.suivant();
     expect(p.phase).toBe('plateau');
@@ -356,21 +356,27 @@ describe('mode jeu de plateau', () => {
     expect(p.vueHote().plateau?.gagnant?.nom).toBe('Alice');
   });
 
-  it('objectif « tours » : meilleur score à la fin du dernier tour', () => {
+  it('objectif « tours » : le pion repart du départ, meilleur score quand un pion a fait N tours', () => {
     const qz = quizPlateau(false);
     qz.plateau.objectif = { type: 'tours', points: 0, tours: 1, arriveeExacte: false };
     const p = new Partie('1', qz, deps());
     const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
     if (!a.ok || !b.ok) throw new Error();
     p.demarrer();
-    p.plateauTourSuivant(); // Bob joue
+    p.plateauTourSuivant(); // Bob joue et marque des points
     p.poserQuestionPlateau({ questionId: p.quiz.questions[0].id });
     vi.advanceTimersByTime(DUREE_ANNONCE);
     p.repondre(b.joueur.id, p.numero, [0]);
     p.suivant();
+    p.plateauActif(a.joueur.id);
+    p.plateauAller(a.joueur.id, 10);
     expect(p.vueHote().plateau?.gagnant).toBeNull();
-    p.plateauTourSuivant(); // fin du tour 1
-    expect(p.vueHote().plateau?.gagnant?.nom).toBe('Bob');
+    p.plateauAller(a.joueur.id, 2); // en boucle on avance toujours : 11 puis 0, 1, 2
+    const alice = p.pions().find((x) => x.id === a.joueur.id)!;
+    expect(alice.position).toBe(2);
+    expect(alice.tours).toBe(1);
+    expect(alice.trajet?.cases).toEqual([11, 0, 1, 2]);
+    expect(p.vueHote().plateau?.gagnant?.nom).toBe('Bob'); // Alice a fini le tour, mais Bob a le meilleur score
   });
 });
 
@@ -390,6 +396,7 @@ describe('plateau : règles de base automatiques', () => {
     const pl = plateauParDefaut(12);
     pl.auto = true;
     for (let i = 1; i <= 6; i++) pl.cases[i] = type === 'malus' ? { type: 'malus', effet: -1 } : { type: 'question', difficulte: 'moyen' };
+    pl.recompenses.moyen.cases = 2; // par défaut 0 : ici on teste l'avance après une bonne réponse
     return { ...quiz([q('Q1'), q('Q2')], 'plateau'), plateau: pl };
   }
 
@@ -404,7 +411,8 @@ describe('plateau : règles de base automatiques', () => {
     expect(p.plateauDe()).toBeNull(); // un seul jet par tour
     vi.advanceTimersByTime(1600);
     expect(p.pions().find((x) => x.id === a.joueur.id)?.position).toBe(de);
-    vi.advanceTimersByTime(1300);
+    expect(p.pions().find((x) => x.id === a.joueur.id)?.trajet?.cases).toEqual(Array.from({ length: de }, (_, k) => k + 1)); // case par case
+    vi.advanceTimersByTime(1300 + de * DUREE_UN_PAS);
     expect(p.phase).toBe('annonce'); // case question : la question part toute seule
     vi.advanceTimersByTime(DUREE_ANNONCE);
     p.repondre(a.joueur.id, p.numero, [0]);
@@ -415,7 +423,7 @@ describe('plateau : règles de base automatiques', () => {
     const gain = p.quiz.plateau!.recompenses.moyen.cases;
     expect(p.pions().find((x) => x.id === a.joueur.id)?.position).toBe(Math.min(11, de + gain));
     expect(p.vueHote().plateau?.evenement?.type).toBe('recompense');
-    vi.advanceTimersByTime(2400);
+    vi.advanceTimersByTime(2400 + gain * DUREE_UN_PAS);
     expect(p.vueHote().plateau?.actif).toBe(b.joueur.id);
     expect(p.vueHote().plateau?.de.valeur).toBeNull();
   });
@@ -426,15 +434,75 @@ describe('plateau : règles de base automatiques', () => {
     if (!a.ok || !b.ok) throw new Error();
     p.demarrer();
     const de = p.plateauDe()!;
-    vi.advanceTimersByTime(1600 + 1300);
+    vi.advanceTimersByTime(1600 + 1300 + de * DUREE_UN_PAS);
     expect(p.vueHote().plateau?.evenement?.type).toBe('malus');
     expect(p.pions().find((x) => x.id === a.joueur.id)?.position).toBe(de - 1);
-    vi.advanceTimersByTime(2400);
+    vi.advanceTimersByTime(2400 + DUREE_UN_PAS);
     expect(p.vueHote().plateau?.actif).toBe(b.joueur.id);
     p.plateauDe();
     p.plateauDeplacer(b.joueur.id, 9); // déplacement manuel : la suite automatique est annulée
     vi.advanceTimersByTime(10000);
     expect(p.vueHote().plateau?.actif).toBe(b.joueur.id);
     expect(p.pions().find((x) => x.id === b.joueur.id)?.position).toBe(9);
+  });
+});
+
+describe('plateau : dé physique, double-clic, choix du pion', () => {
+  function quizAuto() {
+    const pl = plateauParDefaut(12);
+    pl.auto = true;
+    for (let i = 1; i <= 10; i++) pl.cases[i] = { type: 'vide' };
+    pl.cases[4] = { type: 'bonus', effet: 2 };
+    return { ...quiz([q('Q1')], 'plateau'), plateau: pl };
+  }
+
+  it('dé physique : la valeur tapée remplace le jet', () => {
+    const p = new Partie('1', quizAuto(), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer();
+    expect(p.plateauDe(0)).toBeNull();
+    expect(p.plateauDe(2.5)).toBeNull();
+    expect(p.plateauDe(3)).toBe(3);
+    expect(p.vueHote().plateau?.de.manuel).toBe(true);
+    vi.advanceTimersByTime(600);
+    expect(p.pions().find((x) => x.id === a.joueur.id)?.position).toBe(3);
+    vi.advanceTimersByTime(1300 + 3 * DUREE_UN_PAS + 1300);
+    expect(p.vueHote().plateau?.actif).toBe(b.joueur.id); // case vide : joueur suivant
+  });
+
+  it('double-clic : le pion va case par case et la case s’applique (bonus)', () => {
+    const p = new Partie('1', quizAuto(), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer();
+    p.plateauAller(a.joueur.id, 4);
+    expect(p.pions().find((x) => x.id === a.joueur.id)?.trajet?.cases).toEqual([1, 2, 3, 4]);
+    expect(p.plateauDe()).toBeNull(); // le déplacement compte pour le tour
+    vi.advanceTimersByTime(1300 + 4 * DUREE_UN_PAS);
+    expect(p.vueHote().plateau?.evenement?.type).toBe('bonus');
+    expect(p.pions().find((x) => x.id === a.joueur.id)?.position).toBe(6);
+    vi.advanceTimersByTime(2400 + 2 * DUREE_UN_PAS);
+    expect(p.vueHote().plateau?.actif).toBe(b.joueur.id);
+    p.plateauAller(b.joueur.id, 0); // déjà au départ : rien
+    expect(p.pions().find((x) => x.id === b.joueur.id)?.trajet).toBeNull();
+  });
+
+  it('chaque joueur choisit son pion ; en équipe, le dernier choix d’un membre', () => {
+    const p = new Partie('1', quizAuto(), deps());
+    const a = p.rejoindre('Alice');
+    if (!a.ok) throw new Error();
+    expect(p.pions()[0].forme).toBe('classique');
+    p.choisirPion(a.joueur.id, 'dragon');
+    p.choisirPion(a.joueur.id, 'nimporte');
+    expect(p.pions()[0].forme).toBe('dragon');
+    expect(p.vueJoueur(a.joueur.id)?.plateau?.forme).toBe('dragon');
+    expect(p.vueJoueur(a.joueur.id)?.plateau?.cases).toHaveLength(12);
+    const qz = quizAuto(); qz.plateau.equipes.actif = true;
+    const pe = new Partie('2', qz, deps());
+    const x = pe.rejoindre('Xavier', 'e1');
+    if (!x.ok) throw new Error();
+    pe.choisirPion(x.joueur.id, 'voiture');
+    expect(pe.pions().find((e) => e.id === 'e1')?.forme).toBe('voiture');
   });
 });

@@ -1,7 +1,7 @@
 // KApOut — événements Socket.IO (liste typée, partagée entre serveur et interfaces).
 // Principe : le serveur fait autorité. Il envoie à chacun une « vue » complète de ce qu'il doit afficher
 // (événement `etat`), recalculée à chaque changement. Une reconnexion = on renvoie la vue, rien d'autre.
-import type { Media, ModeJeu, Points, TypeQuestion, TypeCase, Equipe, Difficulte, ObjectifPlateau } from './types';
+import type { Media, ModeJeu, Points, TypeQuestion, TypeCase, Equipe, Difficulte, ObjectifPlateau, FormePion } from './types';
 import type { Playlist } from './musiques';
 import type { ReponseJoueur } from './regles';
 
@@ -55,14 +55,22 @@ export interface LigneClassement {
 
 export interface JoueurLobby { id: string; pseudo: string; connecte: boolean; equipe?: string | null; a_repondu?: boolean }
 
-export interface PionPlateau { id: string; nom: string; couleur: string; position: number; score: number; membres?: number }
+export interface PionPlateau {
+  id: string; nom: string; couleur: string; position: number; score: number; membres?: number;
+  forme: FormePion;
+  /** tours de plateau terminés (objectif « tours ») */
+  tours: number;
+  /** dernier déplacement, case par case (sans la case de départ), pour l'animation */
+  trajet: { id: number; cases: number[] } | null;
+}
+export type CaseVue = { type: TypeCase; effet?: number; libelle?: string; aQuestion: boolean; difficulte?: Difficulte };
 
 export interface EtatPlateau {
   colonnes: number;
-  cases: { type: TypeCase; effet?: number; libelle?: string; aQuestion: boolean; difficulte?: Difficulte }[];
+  cases: CaseVue[];
   pions: PionPlateau[];
   actif: string | null;          // pion dont c'est le tour
-  de: { actif: boolean; faces: number; valeur: number | null; lancement: number };
+  de: { actif: boolean; faces: number; valeur: number | null; lancement: number; manuel: boolean };
   quiRepond: 'actif' | 'tous';
   equipes: boolean;
   /** résultat de la dernière question : difficulté jouée et cases gagnées (à appliquer par l'animateur) */
@@ -134,7 +142,12 @@ export interface VueJoueur {
     correcte: boolean | null; points: number; bonus: number; serie: number;
     repondu: boolean; ecartAvecSuivant?: number | null; rangSuivant?: number | null;
   } | null;
-  plateau?: { position: number; nbCases: number; actif: boolean; nomActif?: string; gagnant?: string | null; difficulte?: Difficulte | null } | null;
+  plateau?: {
+    position: number; nbCases: number; actif: boolean; nomActif?: string; gagnant?: string | null; difficulte?: Difficulte | null;
+    /** de quoi dessiner le plateau sur le téléphone */
+    colonnes: number; cases: CaseVue[]; pions: PionPlateau[]; monPion: string | null; actifId: string | null;
+    boucle: boolean; forme: FormePion;
+  } | null;
   exclu?: boolean;
 }
 
@@ -158,6 +171,7 @@ export interface ClientVersServeur {
   'joueur:reprendre': (p: { pin: string; token: string }, ack: Ack) => void;
   'joueur:repondre': (p: { index: number; reponse: ReponseJoueur }, ack: Ack) => void;
   'joueur:quitter': () => void;
+  'joueur:pion': (forme: FormePion) => void;
   /* animateur (clé de l'appli obligatoire à la connexion) */
   'hote:creer': (p: CreerPartie, ack: Ack<{ pin: string }>) => void;
   'hote:suivre': (pin: string | null, ack: Ack<{ pin: string }>) => void;
@@ -175,7 +189,10 @@ export interface ClientVersServeur {
   /* plateau */
   'hote:plateauActif': (pionId: string) => void;
   'hote:plateauTourSuivant': () => void;
-  'hote:plateauDe': () => void;
+  /** valeur = dé physique (remplace le jet) */
+  'hote:plateauDe': (p?: { valeur?: number }) => void;
+  /** double-clic sur une case : le pion y va case par case et les règles s'appliquent */
+  'hote:plateauAller': (p: { pionId: string; position: number }) => void;
   'hote:plateauDeplacer': (p: { pionId: string; position: number }) => void;
   'hote:plateauQuestion': (p: { questionId?: string | null }) => void;
 }

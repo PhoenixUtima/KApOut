@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   pointsReponse, bonusSerie, estCorrecte, nettoyerReponse, normaliserTexte, idYoutube, normaliserQuiz,
-  nouvelleQuestion, adapterType, positionCase, redimensionnerPlateau, plateauParDefaut, pseudoInjurieux, problemesQuestion, caseApresDeplacement, OBJECTIF_DEFAUT, RECOMPENSES_DEFAUT,
+  nouvelleQuestion, adapterType, positionCase, redimensionnerPlateau, plateauParDefaut, pseudoInjurieux, problemesQuestion, caseApresDeplacement, deplacement, cheminVers, angleEntreCases, OBJECTIF_DEFAUT, RECOMPENSES_DEFAUT,
   type Question
 } from '@kapout/shared';
 
@@ -144,6 +144,18 @@ describe('jeu de plateau : objectif, difficulté, récompenses', () => {
     expect(caseApresDeplacement(9, 2, 12, true)).toBe(11);
     expect(caseApresDeplacement(9, 5, 12, true)).toBe(8); // 11 puis recule de 3
     expect(caseApresDeplacement(1, -4, 12, false)).toBe(0);
+    expect(caseApresDeplacement(10, 4, 12, false, true)).toBe(2); // en boucle : 11, 0, 1, 2
+  });
+  it('déplacement case par case (boucle, arrivée exacte, recul) et chemin vers une case', () => {
+    expect(deplacement(9, 5, 12, { exacte: true })).toEqual({ arrivee: 8, cases: [10, 11, 10, 9, 8], tours: 0 });
+    expect(deplacement(10, 4, 12, { boucle: true })).toEqual({ arrivee: 2, cases: [11, 0, 1, 2], tours: 1 });
+    expect(deplacement(2, -3, 12)).toEqual({ arrivee: 0, cases: [1, 0], tours: 0 });
+    expect(deplacement(10, 5, 12)).toEqual({ arrivee: 11, cases: [11], tours: 0 });
+    expect(cheminVers(5, 2, 12).cases).toEqual([4, 3, 2]);
+    expect(cheminVers(10, 1, 12, true)).toEqual({ arrivee: 1, cases: [11, 0, 1], tours: 1 });
+    expect(angleEntreCases(0, 1, 4)).toBe(0);
+    expect(angleEntreCases(3, 4, 4)).toBe(90);   // fin de ligne : on descend
+    expect(angleEntreCases(4, 5, 4)).toBe(180);  // ligne suivante : vers la gauche
   });
   it('plateau par défaut : cases question avec difficulté, objectif et récompenses', () => {
     const p = plateauParDefaut(24);

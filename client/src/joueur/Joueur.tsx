@@ -2,7 +2,7 @@
 // Le téléphone n'affiche que les blocs couleur + forme ; la question reste sur l'écran projeté.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { VueJoueur, Equipe } from '@kapout/shared';
+import { FORMES_PION, type VueJoueur, type Equipe, type FormePion } from '@kapout/shared';
 import { socketJoueur } from '../lib/socket';
 import { synchroniser, useRestant } from '../lib/horloge';
 import { T, erreur as texteErreur } from '../i18n';
@@ -11,6 +11,8 @@ import { IconeForme, bloc, Coche, Croix } from '../composants/Formes';
 import { debloquerSon, correct as sonCorrect, incorrect as sonIncorrect } from '../lib/sons';
 import { SaisieTexte, SaisieCurseur, SaisiePuzzle } from './Saisies';
 import { Icone } from '../composants/Icone';
+import { Plateau } from '../composants/Plateau';
+import { Pion } from '../composants/Pion';
 
 const CLE_SESSION = 'kapout.session';
 type Session = { pin: string; token: string };
@@ -183,6 +185,7 @@ function ContenuPhase({ vue, onQuitter }: { vue: VueJoueur; onQuitter: () => voi
         <Centre>
           <motion.h1 initial={{ scale: 0.5 }} animate={{ scale: 1 }} className="text-3xl font-black texte-ombre">{T.joueur.dansLaPartie}</motion.h1>
           <p className="mt-3 text-lg font-bold opacity-90">{T.joueur.pseudoAEcran}</p>
+          {vue.plateau && <ChoixPion forme={vue.plateau.forme} />}
           <p className="mt-8 animate-pulse font-bold opacity-75">{T.joueur.attenteDebut}</p>
         </Centre>
       );
@@ -331,25 +334,51 @@ function Resultat({ vue }: { vue: VueJoueur }) {
   );
 }
 
+/** choix de la forme du pion (salon d'attente, ou quand ce n'est pas son tour) */
+function ChoixPion({ forme }: { forme: FormePion }) {
+  const socket = useMemo(() => socketJoueur(), []);
+  return (
+    <div className="mt-6 w-full max-w-sm">
+      <p className="mb-2 font-black">{T.joueur.choisisPion}</p>
+      <div className="grid grid-cols-4 gap-2">
+        {FORMES_PION.map((f) => (
+          <button key={f} type="button" onClick={() => socket.emit('joueur:pion', f)} title={T.joueur.formes[f]}
+            className={'flex flex-col items-center gap-0.5 px-1 pb-1 pt-2 text-[11px] font-black ' + (f === forme ? 'bg-white text-[#2a0a5c] shadow-[0_4px_0_rgba(0,0,0,.3)]' : 'bg-black/20 hover:bg-black/30')}>
+            <Pion couleur="#ffcc1f" forme={f} className="h-12 w-auto" />
+            <span className="truncate">{T.joueur.formes[f]}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function EcranPlateau({ vue }: { vue: VueJoueur }) {
   const p = vue.plateau;
   const r = vue.resultat;
+  const [choix, setChoix] = useState(false);
   return (
-    <Centre>
-      {p?.gagnant && <p className="mb-6 bg-[#ffcc1f] px-4 py-2 text-2xl font-black text-[#2a0a5c]">{T.plateau.gagnant(p.gagnant)}</p>}
+    <div className="defile flex flex-1 flex-col items-center overflow-auto px-3 py-4 text-center">
+      {p?.gagnant && <p className="mb-4 bg-[#ffcc1f] px-4 py-2 text-2xl font-black text-[#2a0a5c]">{T.plateau.gagnant(p.gagnant)}</p>}
       {p?.actif ? (
         <motion.p initial={{ scale: 0.5 }} animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.6 }} className="text-4xl font-black texte-ombre">{T.joueur.tonTour}</motion.p>
       ) : (
         <p className="text-2xl font-black">{T.joueur.pasTonTour(p?.nomActif)}</p>
       )}
       {p && (
-        <div className="mt-8 w-full max-w-xs">
-          <p className="mb-2 font-black">{T.joueur.caseActuelle(p.position + 1, p.nbCases)}</p>
-          <div className="h-4 overflow-hidden rounded-full bg-black/25"><div className="h-full rounded-full bg-[#ffcc1f]" style={{ width: `${((p.position + 1) / p.nbCases) * 100}%` }} /></div>
-        </div>
+        <>
+          <p className="mt-2 font-black opacity-90">{T.joueur.caseActuelle(p.position + 1, p.nbCases)}</p>
+          {/* le plateau en petit : où en est tout le monde (son pion est repéré par une flèche) */}
+          <div className="plateau-socle mt-3 w-full max-w-md p-1.5">
+            <Plateau colonnes={p.colonnes} cases={p.cases} pions={p.pions} actif={p.actifId} moi={p.monPion} boucle={p.boucle} />
+          </div>
+        </>
       )}
-      {r && r.correcte !== null && <p className="mt-6 rounded-lg bg-black/25 px-4 py-2 font-black">{r.correcte ? '✓ ' + T.joueur.correct : '✗ ' + T.joueur.incorrect}{r.points ? ` (+${r.points + r.bonus})` : ''}</p>}
-      <p className="mt-6 font-bold opacity-80">{T.joueur.tuEs(vue.rang)} · {vue.score} {T.commun.pts}</p>
-    </Centre>
+      {r && r.correcte !== null && <p className="mt-4 rounded-lg bg-black/25 px-4 py-2 font-black">{r.correcte ? '✓ ' + T.joueur.correct : '✗ ' + T.joueur.incorrect}{r.points ? ` (+${r.points + r.bonus})` : ''}</p>}
+      <p className="mt-4 font-bold opacity-80">{T.joueur.tuEs(vue.rang)} · {vue.score} {T.commun.pts}</p>
+      {p && !p.actif && (choix
+        ? <ChoixPion forme={p.forme} />
+        : <button className="btn btn-blanc mt-4 !py-2 text-sm" onClick={() => setChoix(true)}>{T.joueur.changerPion}</button>)}
+    </div>
   );
 }

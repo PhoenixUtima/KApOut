@@ -23,7 +23,7 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
       <section className="defile flex min-w-0 flex-1 flex-col items-center gap-3 overflow-auto bg-[#2a0f55] p-6 text-white">
         <p className="text-sm font-bold opacity-80">{T.plateauEditeur.cliquerCase}</p>
         <div className="w-full max-w-5xl">
-          <Plateau colonnes={pl.colonnes} selection={sel} onCase={setSel}
+          <Plateau colonnes={pl.colonnes} selection={sel} onCase={setSel} boucle={pl.objectif.type === 'tours'}
             cases={pl.cases.map((x) => ({ type: x.type, effet: x.effet, libelle: x.libelle, aQuestion: !!x.questionId, difficulte: x.type === 'question' ? x.difficulte || 'moyen' : undefined }))} />
         </div>
       </section>

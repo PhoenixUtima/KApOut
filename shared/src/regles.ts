@@ -156,16 +156,52 @@ export const COULEURS_PIONS = [
 
 export const OBJECTIF_DEFAUT: ObjectifPlateau = { type: 'arrivee', points: 5000, tours: 10, arriveeExacte: false };
 export const RECOMPENSES_DEFAUT: Record<Difficulte, { points: number; cases: number }> = {
-  facile: { points: 0.5, cases: 1 }, moyen: { points: 1, cases: 2 }, difficile: { points: 2, cases: 3 }
+  facile: { points: 0.5, cases: 0 }, moyen: { points: 1, cases: 0 }, difficile: { points: 2, cases: 0 }
 };
 const estDifficulte = (x: unknown): x is Difficulte => x === 'facile' || x === 'moyen' || x === 'difficile';
 
+/** durée de l'animation d'un pas du pion (une case) à l'écran ; le serveur attend d'autant avant la suite */
+export const DUREE_UN_PAS = 280;
+
 /** Case d'arrivée d'un pion qui avance de n : avec « arrivée exacte », le surplus le fait reculer. */
-export function caseApresDeplacement(depart: number, n: number, nbCases: number, exacte: boolean): number {
+export function caseApresDeplacement(depart: number, n: number, nbCases: number, exacte: boolean, boucle = false): number {
+  return deplacement(depart, n, nbCases, { exacte, boucle }).arrivee;
+}
+
+/**
+ * Déplacement de n cases (négatif = recule), case par case. boucle : après la dernière case on repart
+ * du départ (un tour de plateau de plus) ; exacte : le surplus fait reculer depuis l'arrivée ; sinon on s'arrête à l'arrivée.
+ */
+export function deplacement(depart: number, n: number, nbCases: number, o: { exacte?: boolean; boucle?: boolean } = {}): { arrivee: number; cases: number[]; tours: number } {
   const fin = nbCases - 1;
-  let p = depart + n;
-  if (p > fin) p = exacte ? fin - (p - fin) : fin;
-  return Math.max(0, Math.min(fin, p));
+  const cases: number[] = [];
+  let p = Math.max(0, Math.min(fin, depart)), tours = 0, sens = Math.sign(n) || 1;
+  for (let k = 0; k < Math.abs(Math.round(n)); k++) {
+    if (sens > 0 && p === fin) {
+      if (o.boucle) { p = 0; tours++; cases.push(p); continue; }
+      if (!o.exacte) break;
+      sens = -1;
+    }
+    if (sens < 0 && p === 0) break;
+    p += sens;
+    cases.push(p);
+  }
+  return { arrivee: p, cases, tours };
+}
+
+/** chemin case par case jusqu'à une case précise (en avant, ou en arrière si elle est derrière ; en boucle on avance toujours) */
+export function cheminVers(depart: number, cible: number, nbCases: number, boucle = false): { arrivee: number; cases: number[]; tours: number } {
+  cible = Math.max(0, Math.min(nbCases - 1, Math.round(cible)));
+  if (cible === depart) return { arrivee: cible, cases: [], tours: 0 };
+  if (cible > depart) return deplacement(depart, cible - depart, nbCases);
+  if (boucle) return deplacement(depart, nbCases - depart + cible, nbCases, { boucle: true });
+  return deplacement(depart, cible - depart, nbCases);
+}
+
+/** angle (degrés, 0 = vers la droite) de la case i vers la case j sur le plateau en serpentin */
+export function angleEntreCases(i: number, j: number, colonnes: number): number {
+  const a = positionCase(i, colonnes), b = positionCase(j, colonnes);
+  return Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
 }
 
 export function plateauParDefaut(nbCases = 24): ReglagePlateau {

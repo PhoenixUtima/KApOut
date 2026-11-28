@@ -15,6 +15,7 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
   const [roule, setRoule] = useState(false);
   const [faceAff, setFaceAff] = useState<number | null>(pl.de.valeur);
   const [gagnantVu, setGagnantVu] = useState<string | null>(null);
+  const [valeurPhysique, setValeurPhysique] = useState('');
 
   // animation du dé à chaque nouveau lancer (quel que soit le déclencheur : bouton, Espace, règles automatiques)
   const dernierLancer = useRef(pl.de.lancement);
@@ -22,6 +23,7 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
     if (!pl.de.lancement || pl.de.lancement === dernierLancer.current || pl.de.valeur == null) return;
     dernierLancer.current = pl.de.lancement;
     const valeur = pl.de.valeur, faces = pl.de.faces;
+    if (pl.de.manuel) { setFaceAff(valeur); if (son) sons.revelation(); return; }   // dé physique : pas de roulement
     setRoule(true);
     if (son) sons.roulement(0.9);
     let n = 0;
@@ -48,10 +50,21 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
   useEffect(() => { if (pl.gagnant && son) sons.fanfare(); }, [pl.gagnant?.id]); // eslint-disable-line
 
   const nb = pl.cases.length;
-  const deplacer = (pos: number) => { if (controles && actif) socket.emit('hote:plateauDeplacer', { pionId: actif.id, position: pos }); };
-  const avancer = (n: number) => actif && deplacer(caseApresDeplacement(actif.position, n, nb, pl.objectif.arriveeExacte));
   const o = pl.objectif;
+  const boucle = o.type === 'tours';
+  const deplacer = (pos: number) => { if (controles && actif) socket.emit('hote:plateauDeplacer', { pionId: actif.id, position: pos }); };
+  /** le pion va case par case jusqu'à la case (règles automatiques : la case décide ensuite) */
+  const aller = (pos: number) => { if (controles && actif) socket.emit('hote:plateauAller', { pionId: actif.id, position: pos }); };
+  const avancer = (n: number) => actif && aller(caseApresDeplacement(actif.position, n, nb, o.arriveeExacte, boucle));
+  const lancerPhysique = (e: React.FormEvent) => {
+    e.preventDefault();
+    const v = Math.round(Number(valeurPhysique));
+    if (!(v >= 1 && v <= 99)) return;
+    socket.emit('hote:plateauDe', { valeur: v });
+    setValeurPhysique('');
+  };
   const texteObjectif = o.type === 'arrivee' ? T.plateau.objectifs.arrivee : o.type === 'points' ? T.plateau.objectifs.points(o.points) : T.plateau.objectifs.tours(o.tours);
+  const toursMax = Math.max(0, ...pl.pions.map((p) => p.tours));
   const classes = [...pl.pions].sort((a, b) => (pl.gagnant ? (b.id === pl.gagnant.id ? 1 : 0) - (a.id === pl.gagnant.id ? 1 : 0) : 0)
     || (o.type === 'arrivee' ? b.position - a.position || b.score - a.score : b.score - a.score || b.position - a.position));
   const res = pl.dernierResultat && pl.dernierResultat.pion === pl.actif ? pl.dernierResultat : null;
@@ -62,8 +75,8 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center">
         <div className="w-full" style={{ maxWidth: `calc((100vh - 8vmin) * ${pl.colonnes} / ${Math.ceil(nb / pl.colonnes)})` }}>
           <div className="plateau-socle p-[1.4vmin]">
-            <Plateau colonnes={pl.colonnes} cases={pl.cases} pions={pl.pions} actif={pl.actif}
-              onCase={controles ? deplacer : undefined} onPion={controles ? (id) => socket.emit('hote:plateauActif', id) : undefined} />
+            <Plateau colonnes={pl.colonnes} cases={pl.cases} pions={pl.pions} actif={pl.actif} boucle={boucle}
+              onCaseDouble={controles ? aller : undefined} onPion={controles ? (id) => socket.emit('hote:plateauActif', id) : undefined} />
           </div>
         </div>
       </div>
@@ -73,19 +86,19 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
           <div className="text-[1.5vmin] font-black uppercase tracking-widest opacity-70">{T.plateau.objectif}</div>
           <div className="text-[2.3vmin] font-black leading-tight">{texteObjectif}</div>
           <div className="mt-1 flex flex-wrap gap-x-3 text-[1.6vmin] font-bold opacity-80">
-            <span>{T.plateau.tourN(pl.tour, o.type === 'tours' ? o.tours : undefined)}</span>
+            <span>{boucle ? T.plateau.toursPlateau(toursMax, o.tours) : T.plateau.tourN(pl.tour)}</span>
             {o.arriveeExacte && <span>{T.plateau.exacte}</span>}
           </div>
         </div>
 
         {actif && (
           <motion.div key={actif.id} initial={{ x: 30, opacity: 0 }} animate={{ x: 0, opacity: 1 }} className="panneau-couleur flex items-center gap-3 p-3" style={{ ['--c' as any]: actif.couleur }}>
-            <Pion couleur={actif.couleur} className="h-[8vmin] w-auto shrink-0" />
+            <Pion couleur={actif.couleur} forme={actif.forme} className="h-[8vmin] w-auto shrink-0" />
             <div className="min-w-0">
               <div className="text-[1.5vmin] font-black uppercase tracking-widest opacity-85">{T.plateau.tour('').replace(/ : $/, '')}</div>
               <div className="truncate text-[3.2vmin] font-black leading-none texte-ombre">{actif.nom}</div>
               <div className="mt-1 flex items-center gap-2 text-[1.7vmin] font-bold">
-                {T.plateau.caseN(actif.position + 1)} / {nb}
+                {T.plateau.caseN(actif.position + 1)} / {nb}{boucle ? ` · ${T.plateau.toursFaits(actif.tours)}` : ''}
                 {caseActive?.type === 'question' && caseActive.difficulte && <span className="bg-white/90 px-1.5 py-0.5"><Losanges d={caseActive.difficulte} taille="0.65em" /></span>}
               </div>
             </div>
@@ -104,6 +117,13 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
                 {!pl.auto && pl.de.valeur && actif && !roule && (
                   <button className="btn btn-vert !py-2 text-sm" onClick={() => avancer(pl.de.valeur!)}>{T.plateau.avancer(pl.de.valeur)}</button>
                 )}
+                {/* dé physique : la valeur tapée remplace le jet */}
+                <form className="flex gap-1.5" onSubmit={lancerPhysique} title={T.plateau.dePhysiqueAide}>
+                  <input type="number" min={1} max={99} inputMode="numeric" placeholder={T.plateau.dePhysique} value={valeurPhysique}
+                    onChange={(e) => setValeurPhysique(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
+                    className="champ min-w-0 flex-1 !px-2 !py-1.5 text-center text-sm font-black" />
+                  <button type="submit" className="btn btn-blanc !px-3 !py-1.5 text-sm" disabled={!valeurPhysique || roule || (pl.auto && pl.de.valeur != null)}>OK</button>
+                </form>
               </div>
             )}
           </div>
@@ -138,9 +158,9 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
             <motion.button layout key={p.id} disabled={!controles} onClick={() => socket.emit('hote:plateauActif', p.id)}
               className={'mb-1 flex w-full items-center gap-2 px-2 py-1 text-left font-bold ' + (p.id === pl.actif ? 'bg-white/20' : 'hover:bg-white/10') + (controles ? '' : ' !cursor-default')}>
               <span className="w-5 text-sm opacity-80">{i + 1}</span>
-              <Pion couleur={p.couleur} className="h-6 w-auto shrink-0" />
+              <Pion couleur={p.couleur} forme={p.forme} className="h-6 w-auto shrink-0" />
               <span className="flex-1 truncate">{p.nom}{p.membres != null ? ` (${p.membres})` : ''}</span>
-              <span className="text-xs opacity-80">{T.plateau.caseN(p.position + 1)}</span>
+              <span className="text-xs opacity-80">{boucle && p.tours ? `${T.plateau.toursCourt(p.tours)} · ` : ''}{T.plateau.caseN(p.position + 1)}</span>
               <span className="w-14 text-right text-sm tabular-nums">{p.score}</span>
             </motion.button>
           ))}
@@ -155,7 +175,7 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-30 flex items-center justify-center bg-black/55">
             <motion.div initial={{ scale: 0.6, rotate: -3 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 200, damping: 14 }}
               className="panneau-couleur flex flex-col items-center gap-3 px-[6vmin] py-[4vmin] text-center" style={{ ['--c' as any]: pl.gagnant.couleur }}>
-              <motion.div animate={{ y: [0, -14, 0] }} transition={{ repeat: Infinity, duration: 0.9 }}><Pion couleur={pl.gagnant.couleur} className="h-[22vmin] w-auto" /></motion.div>
+              <motion.div animate={{ y: [0, -14, 0] }} transition={{ repeat: Infinity, duration: 0.9 }}><Pion couleur={pl.gagnant.couleur} forme={pl.pions.find((x) => x.id === pl.gagnant!.id)?.forme} className="h-[22vmin] w-auto" /></motion.div>
               <div className="text-[6vmin] font-black leading-none texte-ombre">{pl.gagnant.nom}</div>
               <div className="text-[3vmin] font-black">{T.plateau.gagne}</div>
               {controles && (

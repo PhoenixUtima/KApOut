@@ -319,6 +319,11 @@ export function creerServeur(ctx: Contexte) {
       if (typeof ack === 'function') ack(err ? { ok: false, erreur: err } : { ok: true });
     });
 
+    socket.on('joueur:pion', (forme) => {
+      const p = partieDuSocket();
+      if (p && socket.data.role === 'joueur' && socket.data.joueurId) p.choisirPion(socket.data.joueurId, forme);
+    });
+
     socket.on('joueur:quitter', () => {
       const p = partieDuSocket();
       if (p && socket.data.joueurId) { socket.leave(salleJoueur(p.pin, socket.data.joueurId)); p.quitter(socket.data.joueurId); }
@@ -394,10 +399,13 @@ export function creerServeur(ctx: Contexte) {
     socket.on('hote:fermer', avecPartie((p) => fermerPartie(p)));
     socket.on('hote:plateauActif', (id) => partieDuSocket()?.plateauActif(String(id)));
     socket.on('hote:plateauTourSuivant', avecPartie((p) => p.plateauTourSuivant()));
-    socket.on('hote:plateauDe', avecPartie((p) => {
-      const v = p.plateauDe();
+    socket.on('hote:plateauDe', (d) => {
+      const p = partieDuSocket();
+      if (!p) return;
+      const v = p.plateauDe(d?.valeur != null ? Number(d.valeur) : undefined);
       if (v != null) io.to(salleHote(p.pin)).emit('hote:de', { valeur: v, faces: p.quiz.plateau!.de.faces });
-    }));
+    });
+    socket.on('hote:plateauAller', (d) => partieDuSocket()?.plateauAller(String(d?.pionId), Number(d?.position)));
     socket.on('hote:plateauDeplacer', (d) => partieDuSocket()?.plateauDeplacer(String(d?.pionId), Number(d?.position)));
     socket.on('hote:plateauQuestion', (d) => partieDuSocket()?.poserQuestionPlateau(d || {}));
   });

@@ -75,6 +75,11 @@ export interface CasePlateau {
 
 export interface Equipe { id: string; nom: string; couleur: string }
 
+/** formes de pion au choix des joueurs (dans le salon d'attente) */
+export const FORMES_PION = ['classique', 'cheval', 'voiture', 'meeple', 'd20', 'dragon', 'fusee', 'couronne'] as const;
+export type FormePion = typeof FORMES_PION[number];
+export const estFormePion = (x: unknown): x is FormePion => (FORMES_PION as readonly unknown[]).includes(x);
+
 export interface ReglagePlateau {
   colonnes: number;            // largeur de la grille (le chemin serpente)
   cases: CasePlateau[];        // la taille du plateau = cases.length
@@ -90,7 +95,11 @@ export interface ReglagePlateau {
   auto: boolean;
 }
 
-/** arrivee : le premier sur la dernière case gagne · points : le premier à N points · tours : meilleur score après N tours */
+/**
+ * arrivee : le premier sur la dernière case gagne · points : le premier à N points ·
+ * tours : le plateau est une boucle (après la dernière case on repart du départ) ; quand un pion a fait N tours,
+ * le meilleur score gagne
+ */
 export interface ObjectifPlateau {
   type: 'arrivee' | 'points' | 'tours';
   points: number;
