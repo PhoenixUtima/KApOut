@@ -36,7 +36,7 @@ export function ReponsesBlindTest({ vue, socket, son, controles }: PropsEcran) {
           <CompteARebours fin={vue.finPhase} duree={vue.dureePhase} pause={vue.pause || bt.main} restantPause={bt.main ? bt.restant : vue.restantPause} />
         </div>
         <div className="flex min-h-0 flex-1 items-center justify-center self-stretch">
-          <LecteurExtrait source={b.source} debut={b.debut} duree={b.duree} lecture={bt.lecture} joue={joue} son={son}
+          <LecteurExtrait source={b.source} debut={b.debut} duree={b.duree} lecture={bt.lecture} joue={joue} son={son} cle={`${vue.pin}:${q.index}`}
             className="aspect-video h-full max-h-full max-w-full" />
         </div>
         {buzzer ? <FileBuzzer bt={bt} socket={socket} controles={controles} deviner={b.deviner} />
@@ -116,7 +116,7 @@ function Ligne({ l, premier }: { l: LigneBuzz; premier: boolean }) {
   );
 }
 
-/** phase résultats : la vidéo apparaît et reprend au début de l'extrait (ou la pochette), titre et artiste */
+/** phase résultats : la vidéo apparaît (ou la pochette) et la musique continue de là où elle s'était arrêtée ; titre et artiste */
 export function RevelationBlindTest({ vue, son }: PropsEcran) {
   const q = vue.question!;
   const b = q.blindtest!;
@@ -129,7 +129,7 @@ export function RevelationBlindTest({ vue, son }: PropsEcran) {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 items-center justify-center gap-[4vmin] px-[4vmin] py-[3vmin]">
         <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex h-full min-w-0 max-w-[60%] flex-[1.4] items-center justify-center">
-          <LecteurExtrait source={b.source} debut={b.debut} duree={b.duree} lecture={bt.lecture} joue={!vue.pause} son={son} video image={image}
+          <LecteurExtrait source={b.source} debut={b.debut} duree={b.duree} lecture={bt.lecture} joue={!vue.pause} son={son} video image={image} cle={`${vue.pin}:${q.index}`} reprendre
             className="aspect-video max-h-full w-full shadow-[8px_8px_0_rgba(0,0,0,.35)]" />
         </motion.div>
         <div className="flex min-w-0 flex-1 flex-col gap-[2vmin]">

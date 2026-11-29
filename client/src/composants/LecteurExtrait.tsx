@@ -3,6 +3,8 @@
 // - joue : false = en pause (un joueur a la main au buzzer, partie en pause)
 // - son : cette fenêtre joue le son (sinon rien n'est chargé pendant l'écoute, la vidéo est muette à la révélation)
 // - video : montre la vidéo (révélation) au lieu de l'égaliseur ; limite : s'arrête à la fin de l'extrait
+// - cle + reprendre : pendant l'écoute la position atteinte est retenue sous « cle » ; à la révélation (reprendre),
+//   la musique continue de là où elle s'était arrêtée (buzzer, fin du chrono) au lieu de repartir au début
 // Autoplay bloqué → bouton « Lancer l'audio ». Vidéo indisponible / non intégrable → message clair.
 import { useEffect, useRef, useState } from 'react';
 import type { SourceAudio } from '@kapout/shared';
@@ -21,18 +23,24 @@ interface Props {
   image?: string | null;
   onFin?: () => void;
   className?: string;
+  cle?: string;
+  reprendre?: boolean;
 }
 
 const JOUE = 1, TAMPON = 3;
+/** dernière position d'écoute de chaque extrait (par question), en secondes */
+const positions = new Map<string, number>();
 
-export function LecteurExtrait({ source, debut, duree, lecture = 0, joue = true, son = true, video = false, limite = true, compact = false, image, onFin, className = '' }: Props) {
+export function LecteurExtrait({ source, debut, duree, lecture = 0, joue = true, son = true, video = false, limite = true, compact = false, image, onFin, className = '', cle, reprendre = false }: Props) {
   const charge = son || video;
   const [erreur, setErreur] = useState<string | number | null>(null);
   const [enLecture, setEnLecture] = useState(false);
   const [bloque, setBloque] = useState(false);
   const [termine, setTermine] = useState(false);
   const fin = debut + duree;
-  const etat = useRef({ joue, son, limite, termine: false, demande: 0, debut, fin });
+  // libre : la révélation a repris en cours de route → pas d'arrêt à la fin de l'extrait ; virtuel : position estimée
+  // quand cette fenêtre ne joue pas le son (rien n'est chargé), pour reprendre au même endroit que l'autre fenêtre
+  const etat = useRef({ joue, son, limite, termine: false, demande: 0, debut, fin, libre: false, virtuel: debut, tic: 0, premier: true });
   etat.current = { ...etat.current, joue, son, limite, debut, fin };
   const finRef = useRef(onFin);
   finRef.current = onFin;
@@ -94,11 +102,19 @@ export function LecteurExtrait({ source, debut, duree, lecture = 0, joue = true,
   };
   const lecteurPret = idYt ? pret : !!srcFichier;
 
-  // nouvel essai (« Rejouer ») ou lecteur prêt : on repart du début de l'extrait
+  // nouvel essai (« Rejouer ») : on repart du début de l'extrait ; lecteur prêt à la révélation : on reprend où on en était
   useEffect(() => {
-    if (!charge || !lecteurPret) return;
-    etat.current.termine = false; setTermine(false);
-    allerAuDebut();
+    const e = etat.current;
+    if (!charge) { e.virtuel = debut; e.tic = 0; if (cle && !video) positions.set(cle, debut); return; }
+    if (!lecteurPret) return;
+    e.termine = false; setTermine(false);
+    const pos = e.premier && reprendre && cle ? positions.get(cle) : undefined;
+    e.premier = false;
+    if (pos != null && pos > debut + 0.5) {
+      e.libre = true;
+      try { yt.current?.seekTo?.(pos, true); } catch {}
+      if (audio.current) { try { audio.current.currentTime = pos; } catch {} }
+    } else { e.libre = false; allerAuDebut(); }
     if (joue) jouer(); else mettreEnPause();
   }, [lecture, lecteurPret, charge]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -113,23 +129,31 @@ export function LecteurExtrait({ source, debut, duree, lecture = 0, joue = true,
     if (audio.current) audio.current.muted = !son;
   }, [son]);
 
-  // surveillance : fin de l'extrait, lecture automatique bloquée
+  // surveillance : fin de l'extrait, lecture automatique bloquée, position retenue pour la révélation
   useEffect(() => {
-    if (!charge) return;
     const t = setInterval(() => {
       const e = etat.current;
+      if (!charge) {
+        // fenêtre sans son : horloge estimée (avance quand l'extrait joue, s'arrête à la fin de l'extrait)
+        const maintenant = Date.now();
+        if (e.tic && e.joue) e.virtuel = Math.min(e.fin, e.virtuel + (maintenant - e.tic) / 1000);
+        e.tic = maintenant;
+        if (cle && !video) positions.set(cle, e.virtuel);
+        return;
+      }
       let temps = 0, lit = false;
       if (yt.current?.getCurrentTime) {
         try { temps = yt.current.getCurrentTime(); const s = yt.current.getPlayerState(); lit = s === JOUE || s === TAMPON; } catch {}
       } else if (audio.current) { temps = audio.current.currentTime; lit = !audio.current.paused; }
-      if (e.limite && lit && temps >= e.fin - 0.05 && !e.termine) {
+      if (cle && !video && lecteurPret && temps > 0) positions.set(cle, temps);
+      if (e.limite && !e.libre && lit && temps >= e.fin - 0.05 && !e.termine) {
         e.termine = true; setTermine(true); mettreEnPause(); finRef.current?.();
       }
       // le lecteur ne démarre pas 2,5 s après la demande : le navigateur bloque la lecture automatique
       if (e.joue && !e.termine && !lit && e.demande && Date.now() - e.demande > 2500) setBloque(true);
     }, 250);
     return () => clearInterval(t);
-  }, [charge]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [charge, lecteurPret]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const message = erreur != null ? T.blindtest.erreurs[erreur] || T.blindtest.erreurs[5] : null;
   const anime = (charge ? enLecture : joue) && !termine && !erreur;
