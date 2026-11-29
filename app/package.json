@@ -2,7 +2,7 @@
   "name": "kapout-app",
   "productName": "KApOut",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "KApOut - quiz en temps réel",
   "main": "dist/main.js",
   "dependencies": {

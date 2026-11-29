@@ -6,6 +6,7 @@ import { reglerVolume, revelation, sonsBoutonsActifs, activerSonsBoutons } from 
 import { T, erreur as texteErreur } from '../i18n';
 import { Icone } from '../composants/Icone';
 import { InstancesIA } from './InstancesIA';
+import { PanneauMaj } from '../composants/MiseAJour';
 
 interface Props { notifier: (t: string, type?: 'ok' | 'erreur') => void }
 interface ParamsServeur { filtrePseudos: boolean; motsInterdits: string[]; aCleGemini: boolean; geminiModele: string; adresseIP: string; volume: number }
@@ -160,6 +161,12 @@ export function Parametres({ notifier }: Props) {
                 onChange={(e) => { const v = +e.target.value; setPs({ ...ps, volume: v }); reglerVolume(v); clearTimeout(minuteur.current); minuteur.current = setTimeout(() => { majServeur({ volume: v }, false); revelation(); }, 300); }} />
             </Ligne>
             <Case label={T.parametres.sonsBoutons} valeur={sonsBoutons} onChange={(v) => { activerSonsBoutons(v); setSonsBoutons(v); }} />
+          </Section>
+        )}
+
+        {a && pa && (
+          <Section titre={T.majs.titre}>
+            <PanneauMaj auto={pa.majsAuto !== false} onAuto={(v) => majAppli({ majsAuto: v })} />
           </Section>
         )}
 

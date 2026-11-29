@@ -70,6 +70,8 @@ describe('outils', () => {
   });
   it('devine artiste et titre depuis le titre de la vidéo', () => {
     expect(devinerDepuisTitreVideo('Rick Astley - Never Gonna Give You Up (Official Music Video)')).toEqual({ artiste: 'Rick Astley', titre: 'Never Gonna Give You Up' });
+    expect(devinerDepuisTitreVideo('Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)')).toEqual({ artiste: 'Rick Astley', titre: 'Never Gonna Give You Up' });
+    expect(devinerDepuisTitreVideo('Bohemian Rhapsody', 'Queen - Topic')).toEqual({ artiste: 'Queen', titre: 'Bohemian Rhapsody' });
   });
   it('barème du buzzer : fixe, dégressif, double points', () => {
     const fixe = bt({ mode: 'buzzer' }, { points: 1000 });

@@ -21,12 +21,14 @@ export interface Parametres {
   tunnelJeton: string;          // tunnel nommé : jeton du connecteur (vide = tunnel temporaire)
   relaisCle: string;            // clé secrète auprès du relais Worker (*.workers.dev), créée automatiquement
   volume: number;               // 0 à 1
+  majsAuto: boolean;            // rechercher les mises à jour au démarrage
+  derniereVersion: string;      // version lancée la dernière fois (sauvegarde des quiz quand elle change)
 }
 
 export const PARAMS_DEFAUT: Parametres = {
   cinematique: true, pleinEcran: false, port: 3456, raccourcis: false, pareFeu: false, dossierDonnees: '',
   adresseIP: '', filtrePseudos: true, motsInterdits: [], geminiCle: '', geminiInstances: [], geminiModele: 'gemini-flash-latest',
-  tunnel: false, tunnelAdresse: '', tunnelJeton: '', relaisCle: '', volume: 0.8
+  tunnel: false, tunnelAdresse: '', tunnelJeton: '', relaisCle: '', volume: 0.8, majsAuto: true, derniereVersion: ''
 };
 
 export function lireParams(fichier: string): Parametres {
@@ -34,8 +36,15 @@ export function lireParams(fichier: string): Parametres {
   catch { return { ...PARAMS_DEFAUT }; }
 }
 
+/** écriture atomique (fichier temporaire puis renommage) ; les clés inconnues (écrites par une autre version) sont conservées */
 export function ecrireParams(fichier: string, p: Parametres) {
-  try { fs.writeFileSync(fichier, JSON.stringify(p, null, 2), 'utf8'); } catch (e) { console.error(e); }
+  try {
+    let existant: Record<string, unknown> = {};
+    try { const j = JSON.parse(fs.readFileSync(fichier, 'utf8').replace(/^﻿/, '')); if (j && typeof j === 'object' && !Array.isArray(j)) existant = j; } catch {}
+    const temp = fichier + '.tmp';
+    fs.writeFileSync(temp, JSON.stringify({ ...existant, ...p }, null, 2), 'utf8');
+    fs.renameSync(temp, fichier);
+  } catch (e) { console.error(e); }
 }
 
 export function nettoyerParams(p: any): Parametres {
@@ -60,7 +69,9 @@ export function nettoyerParams(p: any): Parametres {
     tunnelAdresse: adresseTunnel(p?.tunnelAdresse),
     tunnelJeton: s(p?.tunnelJeton, d.tunnelJeton, 2000).replace(/[^A-Za-z0-9_\-=.]/g, ''),
     relaisCle: typeof p?.relaisCle === 'string' && /^[a-f0-9]{64}$/.test(p.relaisCle) ? p.relaisCle : crypto.randomBytes(32).toString('hex'),
-    volume: typeof p?.volume === 'number' && p.volume >= 0 && p.volume <= 1 ? p.volume : d.volume
+    volume: typeof p?.volume === 'number' && p.volume >= 0 && p.volume <= 1 ? p.volume : d.volume,
+    majsAuto: b(p?.majsAuto, d.majsAuto),
+    derniereVersion: typeof p?.derniereVersion === 'string' && /^\d+\.\d+\.\d+[\w.-]*$/.test(p.derniereVersion) ? p.derniereVersion.slice(0, 30) : ''
   };
 }
 

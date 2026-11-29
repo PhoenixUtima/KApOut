@@ -17,6 +17,7 @@ import { Editeur } from './Editeur';
 import { Rapports } from './Rapports';
 import { Parametres } from './Parametres';
 import { Icone } from '../composants/Icone';
+import { BandeauMaj } from '../composants/MiseAJour';
 
 export type Page = { nom: 'accueil' } | { nom: 'editeur'; id: string } | { nom: 'rapports'; fichier?: string } | { nom: 'parametres' } | { nom: 'jeu' };
 
@@ -98,6 +99,7 @@ export default function Modo() {
           {appli() && <button className="btn btn-noir !py-2 text-sm" onClick={() => appli()!.quitter()}>{T.modo.quitter}</button>}
         </header>
       )}
+      {page.nom !== 'editeur' && <BandeauMaj />}
       {enCours && page.nom !== 'editeur' && (
         <div className="flex items-center gap-3 bg-[#ffcc1f] px-5 py-2 font-bold text-[#46178f]">
           <span className="h-3 w-3 animate-pulse rounded-full bg-[#e21b3c]" />

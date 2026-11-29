@@ -20,6 +20,12 @@ contextBridge.exposeInMainWorld('kapoutApp', {
     activer: (v: boolean) => inv('tunnel:activer', v),
     surEtat: (cb: (e: unknown) => void) => { ipcRenderer.on('tunnel:etat', (_e, v) => cb(v)); }
   },
+  majs: {
+    verifier: () => inv('majs:verifier'),
+    installer: () => inv('majs:installer'),
+    etat: () => inv('majs:etat'),
+    surEtat: (cb: (e: unknown) => void) => { ipcRenderer.on('majs:etat', (_e, v) => cb(v)); }
+  },
   redemarrer: () => inv('app:redemarrer'),
   quitter: () => inv('app:quitter')
 });

@@ -335,7 +335,12 @@ export const fr = {
     erreur: (e: string) => `Mise à jour impossible : ${e}`, horsAppli: 'Les mises à jour se font depuis l’application installée.',
     sources: 'Mode développement (sources) : mets à jour avec git.', notes: 'Nouveautés', plusTard: 'Plus tard',
     bandeau: (v: string) => `La version ${v} de KApOut est disponible.`, voir: 'Voir', auto: 'Rechercher les mises à jour au démarrage',
-    sauvegarde: 'Une copie de tes quiz est faite avant chaque mise à jour (Donnees\\Sauvegardes).'
+    sauvegarde: 'Une copie de tes quiz est faite avant chaque mise à jour (Donnees\\Sauvegardes).',
+    erreurs: {
+      horsLigne: 'pas de connexion à Internet', sommeManquante: 'la version publiée est incomplète (empreinte manquante)',
+      fichierAbime: 'le fichier téléchargé est abîmé, réessaie', archiveInvalide: 'archive invalide', decompression: 'décompression impossible',
+      aucuneMaj: 'aucune mise à jour disponible', preparation: 'préparation impossible'
+    } as Record<string, string>
   },
   intro: { passer: 'Échap pour passer' }
 };

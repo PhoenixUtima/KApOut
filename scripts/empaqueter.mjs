@@ -5,6 +5,8 @@
 // Les dépendances sont déjà incluses dans dist/main.js (esbuild), sauf sharp (module natif) copié à part.
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
+import { spawnSync } from 'child_process';
 import { build, Platform } from 'electron-builder';
 
 const racine = path.resolve(import.meta.dirname, '..');
@@ -84,6 +86,18 @@ fs.cpSync(deplie, path.join(dossier, 'programme'), { recursive: true });
 for (const d of ['Quiz', 'Medias', 'Rapports']) fs.mkdirSync(path.join(dossier, 'Donnees', d), { recursive: true });
 fs.copyFileSync(path.join(racine, 'LISEZ-MOI.txt'), path.join(dossier, 'LISEZ-MOI.txt'));
 
+// ---------- fichiers de la mise à jour en un clic (Releases GitHub) ----------
+// KApOut-<v>-programme.zip : contenu de programme\ (installations « dossier ») ; KApOut-<v>.sha256 : empreintes vérifiées avant d'installer
+const zip = path.join(sortie, `KApOut-${version}-programme.zip`);
+fs.rmSync(zip, { force: true });
+const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+const entrees = fs.readdirSync(path.join(dossier, 'programme'));
+const rz = spawnSync(tar, ['-a', '-cf', zip, '-C', path.join(dossier, 'programme'), ...entrees], { stdio: 'inherit' });
+if (rz.status !== 0 || !fs.existsSync(zip)) { console.error('zip du programme impossible'); process.exit(1); }
+const publies = [`KApOut-${version}-programme.zip`, `KApOut-${version}-portable.exe`, `KApOut-${version}-installation.exe`].filter((f) => fs.existsSync(path.join(sortie, f)));
+const empreinte = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(sortie, f))).digest('hex');
+fs.writeFileSync(path.join(sortie, `KApOut-${version}.sha256`), publies.map((f) => `${empreinte(f)}  ${f}`).join('\n') + '\n');
+
 console.log('\nTerminé :');
-for (const f of fs.readdirSync(sortie)) if (f.endsWith('.exe')) console.log('  build/dist/' + f + '  (' + (fs.statSync(path.join(sortie, f)).size / 1e6).toFixed(0) + ' Mo)');
+for (const f of fs.readdirSync(sortie)) if (/\.(exe|zip|sha256)$/.test(f)) console.log('  build/dist/' + f + '  (' + (fs.statSync(path.join(sortie, f)).size / 1e6).toFixed(0) + ' Mo)');
 console.log('  build/KApOut/  (dossier : programme\\KApOut.exe + Donnees)');

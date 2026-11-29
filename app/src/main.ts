@@ -15,6 +15,7 @@ import { spawn } from 'child_process';
 import { lireParams, ecrireParams, nettoyerParams, estRelais, type Parametres } from './parametres';
 import { creerServeur } from './server/serveur';
 import { Tunnel } from './tunnel';
+import { MisesAJour, type Installation } from './majs';
 
 const NOM = 'KApOut';
 const EXE_DIR = path.dirname(process.execPath);
@@ -50,6 +51,24 @@ function racine(): string {
   const d = params.dossierDonnees && fs.existsSync(params.dossierDonnees) ? params.dossierDonnees : path.join(BASE, 'Donnees');
   fs.mkdirSync(d, { recursive: true });
   return d;
+}
+
+/* ---------- mises à jour ---------- */
+const INSTALLATION: Installation = !app.isPackaged ? 'sources' : PORTABLE ? 'portable' : path.basename(EXE_DIR).toLowerCase() === 'programme' ? 'dossier' : 'installe';
+const EXE = (PORTABLE && process.env.PORTABLE_EXECUTABLE_FILE) || process.execPath;
+const majs = new MisesAJour({ version: app.getVersion(), installation: INSTALLATION, base: BASE, donnees: racine, exe: EXE, journal: (m) => console.error(m) });
+let majEnCours = false;
+
+/** première ouverture d'une nouvelle version : copie de sécurité des quiz, restes d'une mise à jour effacés */
+function apresMiseAJour() {
+  if (!app.isPackaged) return;
+  for (const reste of [path.join(BASE, 'programme.ancien'), path.join(BASE, 'programme.nouveau'), EXE + '.ancien', EXE + '.nouveau']) {
+    if (reste !== process.execPath && fs.existsSync(reste)) { try { fs.rmSync(reste, { recursive: true, force: true }); } catch {} }
+  }
+  if (params.derniereVersion === app.getVersion()) return;
+  majs.sauvegarderQuiz('de-' + (params.derniereVersion || 'ancienne-version'));
+  params.derniereVersion = app.getVersion();
+  enregistrer();
 }
 
 /* ---------- serveur embarqué ---------- */
@@ -200,10 +219,11 @@ const fenetreDe = (e: Electron.IpcMainInvokeEvent) => BrowserWindow.fromWebConte
 
 ipcMain.handle('params:get', () => ({
   cinematique: params.cinematique, pleinEcran: params.pleinEcran, port: params.port, portActuel: port,
-  tunnel: params.tunnel, tunnelAdresse: params.tunnelAdresse, aJetonTunnel: !!params.tunnelJeton, relais: estRelais(params.tunnelAdresse), dossier: racine(), dossierPerso: !!params.dossierDonnees, version: app.getVersion(), appli: app.isPackaged
+  tunnel: params.tunnel, tunnelAdresse: params.tunnelAdresse, aJetonTunnel: !!params.tunnelJeton, relais: estRelais(params.tunnelAdresse), dossier: racine(), dossierPerso: !!params.dossierDonnees, version: app.getVersion(), appli: app.isPackaged,
+  majsAuto: params.majsAuto, installation: INSTALLATION
 }));
 ipcMain.handle('params:set', (e, p: Partial<Parametres>) => {
-  const permis: (keyof Parametres)[] = ['cinematique', 'pleinEcran', 'port', 'tunnelAdresse', 'tunnelJeton'];
+  const permis: (keyof Parametres)[] = ['cinematique', 'pleinEcran', 'port', 'tunnelAdresse', 'tunnelJeton', 'majsAuto'];
   const n: any = {};
   for (const k of permis) if (p && k in p) n[k] = (p as any)[k];
   params = nettoyerParams({ ...params, ...n });
@@ -242,6 +262,23 @@ ipcMain.handle('tunnel:activer', async (e, v: boolean) => {
   else tunnel.arreter();
   return tunnel.etat();
 });
+ipcMain.handle('majs:verifier', () => majs.verifier());
+ipcMain.handle('majs:etat', () => majs.etat);
+// l'interface a déjà demandé confirmation : téléchargement, vérification, puis KApOut se ferme et le script le relance
+ipcMain.handle('majs:installer', async () => {
+  if (majEnCours) return false;
+  majEnCours = true;
+  const envoyer = (et: unknown) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send('majs:etat', et); };
+  try {
+    await majs.preparer(envoyer);
+    if (!majs.appliquer()) throw new Error('preparation');
+    setTimeout(() => app.quit(), 800);
+    return true;
+  } catch {
+    majEnCours = false;
+    return false;
+  }
+});
 ipcMain.handle('app:redemarrer', () => { app.relaunch(); app.exit(0); });
 ipcMain.handle('app:quitter', () => { setTimeout(() => app.quit(), 50); return true; });
 
@@ -256,6 +293,7 @@ if (!app.requestSingleInstanceLock()) {
     Menu.setApplicationMenu(null);
     const OK = new Set(['fullscreen', 'clipboard-read', 'clipboard-sanitized-write']);
     session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(OK.has(perm)));
+    apresMiseAJour();
     installerExemples();
     creerRaccourcis();
     await questionPareFeu();
