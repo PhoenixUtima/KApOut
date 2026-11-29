@@ -35,17 +35,21 @@ export const fr = {
     modeleIntrouvable: 'Modèle Gemini introuvable. Vérifie le nom du modèle dans Paramètres.',
     reponseIllisible: 'L’IA a répondu quelque chose d’illisible. Réessaie.',
     erreurIA: 'L’IA n’a pas pu répondre. Réessaie.',
-    introuvable: 'Introuvable.'
+    introuvable: 'Introuvable.',
+    dejaBuzze: 'Tu as déjà buzzé sur ce morceau.',
+    sonInvalide: 'Ce fichier n’est pas un fichier audio (mp3, ogg, wav…).',
+    sonTropGrand: 'Fichier audio trop gros (25 Mo au maximum).'
   },
   formes: { triangle: 'Triangle', losange: 'Losange', cercle: 'Cercle', carre: 'Carré' },
   types: {
     quiz: 'Quiz', vraifaux: 'Vrai ou faux', texte: 'Réponse à taper', curseur: 'Curseur', puzzle: 'Puzzle',
-    sondage: 'Sondage', nuage: 'Nuage de mots', diapo: 'Diapositive'
+    sondage: 'Sondage', nuage: 'Nuage de mots', diapo: 'Diapositive', blindtest: 'Blind test'
   },
   typesAide: {
     quiz: '2 à 4 réponses, une ou plusieurs bonnes', vraifaux: 'Vrai ou faux', texte: 'Les joueurs tapent la réponse',
     curseur: 'Une valeur sur une échelle', puzzle: 'Remettre dans l’ordre', sondage: 'Recueillir des avis, sans points',
-    nuage: 'Réponses courtes en nuage', diapo: 'Titre, texte et média, sans réponse'
+    nuage: 'Réponses courtes en nuage', diapo: 'Titre, texte et média, sans réponse',
+    blindtest: 'Reconnaître un extrait musical : choix, réponse à taper ou buzzer'
   },
   points: { standard: 'Standard', double: 'Double points', aucun: 'Aucun point' },
   vraiFaux: { vrai: 'Vrai', faux: 'Faux' },
@@ -266,6 +270,72 @@ export const fr = {
     ia: 'Intelligence artificielle (Gemini)', cles: 'Clés API Gemini (instances)', cleAide: 'Gratuite : crée une clé en 2 minutes sur Google AI Studio avec un compte Google, puis colle-la ici. Les clés restent sur ce PC.', modeleAide: 'Modèle par défaut des instances qui n’en ont pas.',
     obtenirCle: 'Obtenir une clé gratuite', modele: 'Modèle', son: 'Son', volume: 'Volume', apropos: 'À propos',
     version: (v: string) => `Version ${v}`, redemarrer: 'Redémarrer KApOut', horsAppli: 'Certains réglages ne sont disponibles que dans l’application.'
+  },
+  blindtest: {
+    // éditeur
+    extrait: 'Extrait', sourceYoutube: 'Lien YouTube', sourceFichier: 'Fichier audio du PC',
+    lienYoutube: 'Colle le lien de la vidéo YouTube', choisirAudio: 'Choisir un fichier audio', deposerAudio: 'ou glisse un fichier mp3 / ogg / wav ici',
+    envoiAudio: 'Copie du fichier…', fichierPret: 'Fichier audio prêt', changerSource: 'Changer d’extrait',
+    debut: 'Départ (min:s)', duree: 'Durée de l’extrait', secondes: (s: number) => `${s} s`,
+    preEcoute: 'Pré-écouter l’extrait', arreter: 'Arrêter', voirVideo: 'Voir la vidéo', cacherVideo: 'Cacher la vidéo',
+    verification: 'Vérification de la vidéo…', videoOk: (t: string) => `Vidéo trouvée : « ${t} »`,
+    preremplir: 'Remplir titre et artiste avec ceux de la vidéo',
+    etatVideo: {
+      introuvable: 'Vidéo introuvable, privée ou supprimée : choisis un autre lien.',
+      nonIntegrable: 'Le propriétaire de cette vidéo interdit sa lecture hors de YouTube : elle ne pourra pas être jouée. Choisis une autre version (audio officiel, « Topic »…).',
+      horsLigne: 'Pas d’Internet : impossible de vérifier la vidéo (elle sera vérifiée à la lecture).'
+    } as Record<string, string>,
+    modeReponse: 'Mode de réponse',
+    modes: { qcm: 'Choix (QCM)', libre: 'Réponse à taper', buzzer: 'Buzzer' },
+    modesAide: {
+      qcm: '2 à 4 propositions, comme une question classique.',
+      libre: 'Les joueurs tapent la réponse : casse, accents, ponctuation, « the / le / la / les » et petites fautes de frappe sont tolérés.',
+      buzzer: 'Le premier qui buzze a la main et répond à voix haute ; tu valides ou refuses depuis ton écran.'
+    },
+    aDeviner: 'À deviner', deviner: { titre: 'Titre', artiste: 'Artiste', les2: 'Titre et artiste' },
+    devinerAide: 'Titre et artiste : chacun rapporte la moitié des points.',
+    titre: 'Titre du morceau', artiste: 'Artiste', variantes: 'Variantes acceptées', ajouterVariante: 'Ajouter une variante',
+    variantesAide: 'Autres écritures acceptées (abréviation, titre traduit…). Les fautes légères sont déjà tolérées.',
+    propositionsAide: 'Propositions (une seule bonne réponse) : par exemple « Titre — Artiste ».',
+    reponseRevelee: 'Réponse affichée à la révélation (titre et artiste)',
+    pochette: 'Image de révélation (pochette)', pochetteAide: 'Facultative : sinon la miniature de la vidéo YouTube.', choisirPochette: 'Choisir une image', retirerPochette: 'Retirer',
+    buzzer: 'Réglages du buzzer', pauseAudio: 'Mettre l’extrait en pause quand un joueur a la main',
+    bareme: 'Points', baremes: { fixe: 'Points fixes', degressif: 'Dégressifs selon le rang du buzz' },
+    baremeAide: 'Dégressifs : 1er à buzzer 100 %, 2e 75 %, 3e 50 %, puis 25 %.',
+    points: 'Points d’une bonne réponse', penalite: 'Pénalité en cas de mauvaise réponse', penaliteAide: '0 = pas de pénalité.',
+    // pendant la partie
+    ecoutez: 'Écoutez bien…', extraitTermine: 'Fin de l’extrait', lancerAudio: 'Lancer l’audio',
+    lancerAudioAide: 'Le navigateur a bloqué la lecture automatique : clique pour lancer l’extrait.',
+    rejouer: 'Rejouer l’extrait', chargement: 'Chargement de l’extrait…',
+    erreurs: {
+      2: 'Lien YouTube invalide.', 5: 'Le lecteur YouTube n’arrive pas à lire cette vidéo.',
+      100: 'Vidéo YouTube introuvable, privée ou supprimée.', 101: 'Le propriétaire de cette vidéo interdit sa lecture hors de YouTube.',
+      150: 'Le propriétaire de cette vidéo interdit sa lecture hors de YouTube.',
+      fichier: 'Fichier audio introuvable ou illisible (Donnees\\Medias).', horsLigne: 'Pas de connexion Internet : l’extrait YouTube ne peut pas être joué.'
+    } as Record<string | number, string>,
+    erreurPasser: 'Tu peux passer à la suite avec le bouton « Passer ».',
+    tapezTel: 'Tapez votre réponse sur votre téléphone', buzzezTel: 'Buzzez sur votre téléphone !',
+    fileBuzz: 'File des buzz', aLaMain: 'a la main', personne: 'Personne n’a encore buzzé',
+    delai: (ms: number) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`,
+    refuses: 'Refusés', valider: 'Valider', validerTout: 'Titre + artiste', validerTitre: 'Titre seul', validerArtiste: 'Artiste seul', refuser: 'Refuser',
+    voirReponse: 'Voir la réponse', cacherReponse: 'Cacher la réponse',
+    trouvePar: (p: string) => `Trouvé par ${p}`, personneTrouve: 'Personne n’a trouvé',
+    detail: { titre: 'Titre', artiste: 'Artiste' },
+    // téléphone
+    buzz: 'BUZZ !', place: (n: number) => (n === 1 ? '1er' : `${n}e`), tuEsDansFile: (n: number) => n === 1 ? 'À toi ! Réponds à voix haute' : `Tu es ${n}e dans la file`,
+    mainA: (p: string) => `${p} a la main…`, refuse: 'Raté ! Tu ne peux plus buzzer sur ce morceau.',
+    ecouteEcran: 'Écoute l’extrait…', titreJoueur: 'Titre', artisteJoueur: 'Artiste', presque: 'Presque !'
+  },
+  majs: {
+    titre: 'Mises à jour', verifier: 'Rechercher une mise à jour', verification: 'Recherche…',
+    aJour: (v: string) => `KApOut est à jour (version ${v}).`,
+    disponible: (v: string) => `Nouvelle version disponible : ${v}`,
+    installer: 'Télécharger et installer', telechargement: (p: number) => `Téléchargement… ${p} %`, verificationFichier: 'Vérification du fichier…',
+    pret: 'Mise à jour prête : KApOut va redémarrer.', confirmer: (v: string) => `Installer la version ${v} ? KApOut va se fermer puis redémarrer (une partie en cours sera arrêtée). Tes quiz, médias, rapports et réglages sont conservés.`,
+    erreur: (e: string) => `Mise à jour impossible : ${e}`, horsAppli: 'Les mises à jour se font depuis l’application installée.',
+    sources: 'Mode développement (sources) : mets à jour avec git.', notes: 'Nouveautés', plusTard: 'Plus tard',
+    bandeau: (v: string) => `La version ${v} de KApOut est disponible.`, voir: 'Voir', auto: 'Rechercher les mises à jour au démarrage',
+    sauvegarde: 'Une copie de tes quiz est faite avant chaque mise à jour (Donnees\\Sauvegardes).'
   },
   intro: { passer: 'Échap pour passer' }
 };

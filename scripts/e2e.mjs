@@ -1,5 +1,6 @@
 // Test de bout en bout : lance le vrai serveur (sans Electron), crée un quiz avec les 8 types de cartes,
-// puis un animateur et N joueurs simulés (socket.io-client) jouent une partie complète, puis une partie plateau.
+// puis un animateur et N joueurs simulés (socket.io-client) jouent une partie complète, un blind test (QCM, réponse libre, buzzer),
+// puis une partie plateau.
 // Usage : npm run build:app && node scripts/e2e.mjs [nbJoueurs=40]
 import { spawn } from 'child_process';
 import fs from 'fs';
@@ -69,6 +70,7 @@ try {
   hote.on('hote:etat', (v) => { vue = v; });
   await new Promise((r) => hote.on('connect', r));
   const rc = await hote.emitWithAck('hote:creer', { quizId: qz.id });
+  hote.emit('hote:options', { reponsesAleatoires: false });   // les joueurs simulés répondent selon l'ordre saisi
   ok(rc.ok && /^\d{6}$/.test(rc.pin), 'partie créée, PIN ' + rc.pin);
   const pin = rc.pin;
 
@@ -174,6 +176,94 @@ try {
   joueurs.forEach((j) => j.s.close());
   await attendre(200);
 
+  // ---------- blind test ----------
+  console.log('\nBlind test (QCM, réponse libre, buzzer)');
+  const son = await api('/medias/son', { corps: { donnees: 'data:audio/mpeg;base64,' + Buffer.from('ID3' + 'x'.repeat(2000)).toString('base64'), nom: 'extrait.mp3' } });
+  ok(son.statut === 200 && /^medias\/[\w.-]+\.mp3$/.test(son.json?.src), 'fichier audio du PC enregistré : ' + son.json?.src);
+  ok(fs.existsSync(path.join(donnees, 'Medias', son.json.src.replace(/^medias\//, ''))), 'fichier audio présent dans Donnees/Medias');
+  ok((await fetch(BASE + '/' + son.json.src)).status === 200, 'fichier audio servi à l’écran animateur');
+  ok((await api('/medias/son', { corps: { donnees: 'data:image/png;base64,AAAA' } })).statut >= 400, 'un fichier qui n’est pas audio est refusé');
+  ok((await api('/youtube/pas-un-id')).statut >= 400, 'vérification YouTube : identifiant invalide refusé');
+  const base = { debut: 0, duree: 15, variantesTitre: [], variantesArtiste: [], pochette: null, buzzer: { pauseAudio: true, bareme: 'fixe', points: 1000, penalite: 0 } };
+  const { json: qb } = await api('/quiz', { corps: { titre: 'Blind test e2e', mode: 'classique' } });
+  qb.questions = [
+    { id: 'b1', type: 'blindtest', texte: 'Quel est ce morceau ?', temps: 20, points: 'standard', reponses: [{ texte: 'Bohemian Rhapsody', correcte: true }, { texte: 'Take On Me', correcte: false }, { texte: 'Africa', correcte: false }, { texte: 'Hello', correcte: false }],
+      blindtest: { ...base, source: { type: 'youtube', id: 'fJ9rUzIMcZQ' }, mode: 'qcm', deviner: 'les2', titre: 'Bohemian Rhapsody', artiste: 'Queen' } },
+    { id: 'b2', type: 'blindtest', texte: 'Quel est ce morceau ?', temps: 20, points: 'standard', reponses: [],
+      blindtest: { ...base, source: { type: 'fichier', src: son.json.src }, mode: 'libre', deviner: 'les2', titre: 'Les Démons de Minuit', artiste: 'Images' } },
+    { id: 'b3', type: 'blindtest', texte: 'Quel est ce morceau ?', temps: 20, points: 'standard', reponses: [],
+      blindtest: { ...base, source: { type: 'youtube', id: 'djV11Xbc914' }, mode: 'buzzer', deviner: 'les2', titre: 'Take On Me', artiste: 'a-ha', buzzer: { ...base.buzzer, bareme: 'degressif' } } }
+  ];
+  ok((await api('/quiz/' + qb.id, { methode: 'PUT', corps: qb })).statut === 200, 'quiz blind test enregistré');
+  const relu = (await api('/quiz/' + qb.id)).json;
+  ok(relu.questions.every((x) => x.type === 'blindtest' && x.blindtest?.source), 'cartes blind test relues intactes');
+  const rb = await hote.emitWithAck('hote:creer', { quizId: qb.id });
+  hote.emit('hote:options', { reponsesAleatoires: false });   // les joueurs simulés répondent selon l'ordre saisi
+  ok(rb.ok, 'partie blind test créée');
+  const bj = [];
+  for (let i = 0; i < 12; i++) {
+    const s = io(BASE, { transports: ['websocket'], forceNew: true });
+    const j = { s, i, vue: null, pseudo: 'Bt' + (i + 1) };
+    s.on('joueur:etat', (v) => { j.vue = v; });
+    await new Promise((r) => s.on('connect', r));
+    await s.emitWithAck('joueur:rejoindre', { pin: rb.pin, pseudo: j.pseudo });
+    bj.push(j);
+  }
+  hote.emit('hote:demarrer');
+
+  // carte 1 : QCM
+  await attendrePhase(['reponses'], 8000);
+  ok(vue.question.media === null && vue.question.blindtest?.source?.id === 'fJ9rUzIMcZQ', 'B1 : extrait envoyé à l’écran, pas de média visible');
+  ok(!JSON.stringify(bj[0].vue).match(/Bohemian Rhapsody|Queen|fJ9rUzIMcZQ/) || bj[0].vue.question.nbChoix === 4, 'B1 : le téléphone ne reçoit ni la source ni la réponse');
+  ok(!JSON.stringify(bj[0].vue).includes('fJ9rUzIMcZQ'), 'B1 : aucune trace de la vidéo côté téléphone');
+  await Promise.all(bj.map((j) => j.s.emitWithAck('joueur:repondre', { index: j.vue.question.index, reponse: [j.i % 2 ? 1 : 0] })));
+  await attendrePhase(['resultats'], 5000);
+  await attendre(150);
+  ok(vue.correction?.blindtest?.titre === 'Bohemian Rhapsody' && vue.correction?.bonnes?.[0] === 0, 'B1 : révélation titre + artiste et bonne proposition');
+  ok(bj[0].vue.resultat.correcte === true && bj[1].vue.resultat.correcte === false, 'B1 : juste / faux');
+  hote.emit('hote:rejouerExtrait');
+  await attendre(200);
+  ok(vue.blindtest?.lecture === 1, 'B1 : « rejouer l’extrait » relance la lecture');
+  hote.emit('hote:suivant'); await attendrePhase(['classement']); hote.emit('hote:suivant');
+
+  // carte 2 : réponse libre (fichier audio)
+  await attendrePhase(['reponses'], 8000);
+  ok(vue.question.blindtest?.source?.type === 'fichier' && !vue.question.reponses, 'B2 : extrait fichier, pas de propositions');
+  ok(bj[0].vue.question.blindtest?.mode === 'libre' && bj[0].vue.question.blindtest?.deviner === 'les2', 'B2 : le téléphone sait quoi demander (titre + artiste)');
+  const saisies = [{ titre: 'les demons de minuit', artiste: 'IMAGES' }, { titre: 'Démons de minuit', artiste: 'Queen' }, { titre: 'La Macarena' }];
+  await Promise.all(bj.map((j) => j.s.emitWithAck('joueur:repondre', { index: j.vue.question.index, reponse: saisies[j.i % 3] })));
+  await attendrePhase(['resultats'], 5000);
+  await attendre(150);
+  const [l0, l1, l2] = [bj[0].vue.resultat, bj[1].vue.resultat, bj[2].vue.resultat];
+  ok(l0.correcte && l1.correcte && !l2.correcte, 'B2 : comparaison tolérante (casse, accents, articles)');
+  ok(l1.detail?.titre === true && l1.detail?.artiste === false && l1.points > 0 && l1.points < l0.points, `B2 : titre seul = moitié des points (${l1.points} / ${l0.points})`);
+  hote.emit('hote:suivant'); await attendrePhase(['classement']); hote.emit('hote:suivant');
+
+  // carte 3 : buzzer
+  await attendrePhase(['reponses'], 8000);
+  ok(bj.every((j) => j.vue.buzz?.peutBuzzer), 'B3 : tous les téléphones affichent le bouton BUZZ');
+  const buzz = await Promise.all(bj.slice(0, 4).map(async (j) => { await attendre(j.i * 60); return j.s.emitWithAck('joueur:buzz', { index: j.vue.question.index }); }));
+  ok(buzz.map((b) => b.rang).join(',') === '1,2,3,4', 'B3 : ordre de la file selon la réception serveur');
+  const encore = await bj[0].s.emitWithAck('joueur:buzz', { index: bj[0].vue.question.index });
+  ok(!encore.ok && encore.erreur === 'dejaBuzze', 'B3 : un seul buzz par joueur');
+  await attendre(200);
+  ok(vue.blindtest?.main && vue.finPhase === null, 'B3 : quelqu’un a la main, chrono arrêté');
+  ok(vue.blindtest?.file?.[0]?.pseudo === 'Bt1' && bj[1].vue.buzz?.rang === 2 && bj[1].vue.buzz?.main === 'Bt1', 'B3 : file visible à l’écran, « Tu es 2e » sur le téléphone');
+  hote.emit('hote:buzzRefuser');
+  await attendre(200);
+  ok(bj[0].vue.buzz?.refuse && bj[1].vue.buzz?.rang === 1, 'B3 : refusé → la main passe au suivant');
+  bj[1].s.close();                                   // le joueur qui a la main se déconnecte
+  await attendre(300);
+  ok(vue.blindtest?.file?.[0]?.pseudo === 'Bt3', 'B3 : joueur déconnecté retiré de la file');
+  hote.emit('hote:buzzValider', { titre: true, artiste: true });
+  await attendrePhase(['resultats'], 5000);
+  await attendre(150);
+  ok(vue.blindtest?.gagnant?.pseudo === 'Bt3' && bj[2].vue.resultat.points === 500, `B3 : validé, barème dégressif (3e à buzzer → ${bj[2].vue.resultat.points} pts)`);
+  ok(vue.correction?.blindtest?.artiste === 'a-ha', 'B3 : révélation');
+  hote.emit('hote:fermer');
+  bj.forEach((j) => j.s.close());
+  await attendre(200);
+
   // ---------- partie plateau ----------
   console.log('\nPartie jeu de plateau (équipes)');
   qz.mode = 'plateau';
@@ -181,6 +271,7 @@ try {
     equipes: { actif: true, liste: [{ id: 'e1', nom: 'Rouges', couleur: '#e21b3c' }, { id: 'e2', nom: 'Bleus', couleur: '#1368ce' }] }, de: { actif: true, faces: 6 }, quiRepond: 'actif', auto: false };
   await api('/quiz/' + qz.id, { methode: 'PUT', corps: qz });
   const r2 = await hote.emitWithAck('hote:creer', { quizId: qz.id });
+  hote.emit('hote:options', { reponsesAleatoires: false });   // les joueurs simulés répondent selon l'ordre saisi
   ok(r2.ok, 'partie plateau créée');
   const eq = [];
   for (let i = 0; i < 6; i++) {

@@ -320,7 +320,7 @@ export interface ResultatVerifQuiz {
 
 /** Vérifie toutes les questions d'un quiz existant, par lots de 20 ; rien n'est modifié ici, l'animateur choisit ensuite. */
 export async function verifierQuiz(g: GestionIA, quiz: Quiz): Promise<{ resultats: ResultatVerifQuiz[]; instances: string[] }> {
-  const aVerifier = quiz.questions.filter((q) => q.texte.trim() && q.type !== 'diapo' && q.type !== 'nuage');
+  const aVerifier = quiz.questions.filter((q) => q.texte.trim() && q.type !== 'diapo' && q.type !== 'nuage' && q.type !== 'blindtest');
   const contexte = `titre : ${quiz.titre}${quiz.description ? `, description : ${quiz.description.slice(0, 300)}` : ''}`;
   const resultats: ResultatVerifQuiz[] = [];
   const instances = new Set<string>();

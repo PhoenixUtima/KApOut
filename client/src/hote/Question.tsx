@@ -8,6 +8,7 @@ import { MediaVue } from '../composants/MediaVue';
 import { IconeForme, bloc } from '../composants/Formes';
 import { CompteARebours, type PropsEcran } from './Ecran';
 import { Icone } from '../composants/Icone';
+import { ReponsesBlindTest } from './BlindTest';
 
 export function BandeauQuestion({ q, petit = false }: { q: QuestionPublique; petit?: boolean }) {
   return (
@@ -58,7 +59,12 @@ export function Annonce({ vue, son }: PropsEcran) {
   );
 }
 
-export function Reponses({ vue, socket, son }: PropsEcran) {
+export function Reponses(p: PropsEcran) {
+  if (p.vue.question?.type === 'blindtest' && p.vue.question.blindtest) return <ReponsesBlindTest {...p} />;
+  return <ReponsesClassiques {...p} />;
+}
+
+function ReponsesClassiques({ vue, socket, son }: PropsEcran) {
   const q = vue.question!;
   const enVideo = vue.phase === 'video';
   const aMedia = !!q.media;
@@ -120,7 +126,7 @@ function InfoType({ q, compact = false }: { q: QuestionPublique; compact?: boole
 }
 
 export function BlocsReponses({ q, attenuer = false, bonnes, repartition }: { q: QuestionPublique; attenuer?: boolean; bonnes?: number[]; repartition?: number[] }) {
-  if (!q.reponses || !(q.type === 'quiz' || q.type === 'vraifaux' || q.type === 'sondage')) return null;
+  if (!q.reponses || !(q.type === 'quiz' || q.type === 'vraifaux' || q.type === 'sondage' || (q.type === 'blindtest' && q.blindtest?.mode === 'qcm'))) return null;
   return (
     <div className={'grid shrink-0 gap-[1.2vmin] px-[1.5vmin] pb-[1.5vmin] ' + (q.reponses.length === 2 ? 'grid-cols-2' : 'grid-cols-2')} style={{ opacity: attenuer ? 0.35 : 1 }}>
       {q.reponses.map((r, i) => {

@@ -105,6 +105,9 @@ export function Controles({ vue, socket, projectionOuverte, onAccueil }: PropsEc
             )}
           </div>
         )}
+        {vue.question?.type === 'blindtest' && (p === 'reponses' || p === 'resultats') && (
+          <button className="btn btn-noir !py-2 text-sm" onClick={() => socket.emit('hote:rejouerExtrait')} title={T.blindtest.rejouer}><Icone nom="rejouer" /> {T.blindtest.rejouer}</button>
+        )}
         {pausable && <button className="btn btn-noir !py-2" onClick={() => socket.emit('hote:pause', !vue.pause)}>{vue.pause ? <><Icone nom="lecture" /> {T.ecran.reprendre}</> : <><Icone nom="pause" /> {T.ecran.pause}</>}</button>}
         {enCours && <button className="btn btn-noir !py-2 text-sm" onClick={() => setConfirmer(true)}>{T.ecran.terminer}</button>}
         {texte && (

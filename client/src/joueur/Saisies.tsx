@@ -19,6 +19,67 @@ export function SaisieTexte({ nuage, onEnvoyer, erreur }: { nuage: boolean; onEn
   );
 }
 
+/** blind test, réponse à taper : un champ (titre ou artiste) ou deux */
+export function SaisieBlindTest({ deviner, onEnvoyer, erreur }: { deviner: 'titre' | 'artiste' | 'les2'; onEnvoyer: (r: { titre?: string; artiste?: string }) => void; erreur?: string }) {
+  const [titre, setTitre] = useState('');
+  const [artiste, setArtiste] = useState('');
+  const avecTitre = deviner !== 'artiste', avecArtiste = deviner !== 'titre';
+  const pret = !!((avecTitre && titre.trim()) || (avecArtiste && artiste.trim()));
+  return (
+    <form className="flex flex-1 flex-col items-center justify-center gap-3 p-5" onSubmit={(e) => {
+      e.preventDefault();
+      if (pret) onEnvoyer({ ...(avecTitre && titre.trim() ? { titre: titre.trim() } : {}), ...(avecArtiste && artiste.trim() ? { artiste: artiste.trim() } : {}) });
+    }}>
+      <p className="text-xl font-black">{T.joueur.tapeReponse}</p>
+      {avecTitre && (
+        <label className="w-full max-w-sm text-left text-sm font-black">{T.blindtest.titreJoueur}
+          <input className="champ mt-1 py-3 text-center text-xl !font-black" maxLength={100} value={titre} onChange={(e) => setTitre(e.target.value)}
+            autoFocus autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint={avecArtiste ? 'next' : 'send'} />
+        </label>
+      )}
+      {avecArtiste && (
+        <label className="w-full max-w-sm text-left text-sm font-black">{T.blindtest.artisteJoueur}
+          <input className="champ mt-1 py-3 text-center text-xl !font-black" maxLength={100} value={artiste} onChange={(e) => setArtiste(e.target.value)}
+            autoFocus={!avecTitre} autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="send" />
+        </label>
+      )}
+      <button className="btn btn-blanc w-full max-w-sm py-4 text-xl" disabled={!pret}>{T.joueur.envoyer}</button>
+      {erreur && <p className="font-bold">{erreur}</p>}
+    </form>
+  );
+}
+
+/** blind test, buzzer : gros bouton plein écran, puis la place dans la file */
+export function BoutonBuzz({ buzz, onBuzz, erreur }: { buzz: { rang: number | null; refuse: boolean; peutBuzzer: boolean; main: string | null }; onBuzz: () => void; erreur?: string }) {
+  if (buzz.refuse) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="text-3xl font-black texte-ombre">{T.blindtest.refuse}</p>
+        {buzz.main && <p className="font-bold opacity-90">{T.blindtest.mainA(buzz.main)}</p>}
+      </div>
+    );
+  }
+  if (buzz.rang != null) {
+    return (
+      <div className={'flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center ' + (buzz.rang === 1 ? 'bg-[#ffcc1f] text-[#2a0a5c]' : '')}>
+        <p className="text-7xl font-black">{T.blindtest.place(buzz.rang)}</p>
+        <p className="text-3xl font-black">{T.blindtest.tuEsDansFile(buzz.rang)}</p>
+        {buzz.rang > 1 && buzz.main && <p className="font-bold opacity-90">{T.blindtest.mainA(buzz.main)}</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
+      <button type="button" disabled={!buzz.peutBuzzer} onPointerDown={() => { if (buzz.peutBuzzer) onBuzz(); }}
+        className="bouton-buzz flex aspect-square w-[min(80vw,60vh)] items-center justify-center rounded-full border-[10px] border-white/85 bg-[#e21b3c] text-6xl font-black text-white texte-ombre disabled:opacity-50">
+        {T.blindtest.buzz}
+      </button>
+      {buzz.main && <p className="text-lg font-black">{T.blindtest.mainA(buzz.main)}</p>}
+      {erreur && <p className="font-bold">{erreur}</p>}
+    </div>
+  );
+}
+
 export function SaisieCurseur({ c, onEnvoyer, erreur }: { c: { min: number; max: number; pas: number; unite: string }; onEnvoyer: (v: number) => void; erreur?: string }) {
   const milieu = c.min + Math.round((c.max - c.min) / 2 / c.pas) * c.pas;
   const [v, setV] = useState(milieu);

@@ -5,8 +5,14 @@ import { IconeForme, bloc, BLOCS } from '../composants/Formes';
 import { BandeauQuestion, BlocsReponses } from './Question';
 import { revelation } from '../lib/sons';
 import type { PropsEcran } from './Ecran';
+import { RevelationBlindTest } from './BlindTest';
 
-export function Resultats({ vue, son }: PropsEcran) {
+export function Resultats(p: PropsEcran) {
+  if (p.vue.question?.type === 'blindtest' && p.vue.question.blindtest) return <RevelationBlindTest {...p} />;
+  return <ResultatsClassiques {...p} />;
+}
+
+function ResultatsClassiques({ vue, son }: PropsEcran) {
   const q = vue.question!;
   const s = vue.stats;
   const c = vue.correction;

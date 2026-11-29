@@ -9,16 +9,23 @@ import {
   type Equipe, type PionPlateau, type Difficulte,
   pointsReponse, bonusSerie, comptePoints, estCorrecte, nettoyerReponse, questionJouable, problemesQuestion,
   normaliserTexte, nettoyerPseudo, pseudoInjurieux, COULEURS_PIONS, MOTS_INTERDITS_DEFAUT, PLAYLISTS, DUREES_AUTO,
-  deplacement, cheminVers, estFormePion, DUREE_UN_PAS, type FormePion } from '@kapout/shared';
+  deplacement, cheminVers, estFormePion, DUREE_UN_PAS, type FormePion, type ReponseBlindTest, type EtatBlindTestHote, type LigneBuzz,
+  aDesChoix, aDeviner, evaluerLibre, pointsBuzzer } from '@kapout/shared';
+import { FileBuzz, type Buzz } from './buzzer';
 
 export const DUREE_ANNONCE = 5000;
 export const MAX_JOUEURS = 500;
 
+type Detail = { titre: boolean | null; artiste: boolean | null };
 interface ReponseEnregistree {
   reponse: ReponseJoueur; tempsMs: number; correcte: boolean | null; points: number; bonus: number;
+  /** blind test : titre / artiste trouvés */
+  detail?: Detail | null;
+  /** blind test en mode buzzer : rang d'arrivée du buzz et part des points accordée par l'animateur (0 = refusé) */
+  buzz?: { rang: number; fraction: number };
 }
 interface ResultatQuestion {
-  correcte: boolean | null; points: number; bonus: number; serie: number; repondu: boolean;
+  correcte: boolean | null; points: number; bonus: number; serie: number; repondu: boolean; detail?: Detail | null;
 }
 export interface Joueur {
   id: string; token: string; pseudo: string; equipe: string | null; couleur: string;
@@ -99,6 +106,16 @@ export class Partie {
   private gagnant: string | null = null;
   private eligibles: Set<string> | null = null;   // joueurs qui doivent répondre à la question en cours
 
+  /* blind test */
+  private buzz = new FileBuzz();
+  private lectureExtrait = 0;
+  /** buzzer : temps restant au chrono quand un joueur a pris la main (chrono arrêté pendant qu'il répond) */
+  private restantMain: number | null = null;
+  private debutMain = 0;
+
+  /** pendant l'envoi des vues : classement et pions calculés une seule fois pour tous les joueurs */
+  private cache: { cl?: LigneClassement[]; pions?: PionPlateau[] } | null = null;
+
   constructor(pin: string, quiz: Quiz, private deps: DepsPartie, options?: Partial<OptionsPartie>) {
     this.pin = pin;
     this.quiz = quiz;
@@ -113,6 +130,14 @@ export class Partie {
   get avecEquipes() { return this.estPlateau && !!this.quiz.plateau!.equipes.actif; }
   get equipes(): Equipe[] { return this.avecEquipes ? this.quiz.plateau!.equipes.liste : []; }
   get nbQuestions() { return this.questions.length; }
+  get estBuzzer() { return this.question?.type === 'blindtest' && this.question.blindtest?.mode === 'buzzer'; }
+
+  /** calcule plusieurs vues d'affilée sans refaire le classement pour chacune (500 joueurs → 1 tri au lieu de 500) */
+  lot<T>(fn: () => T): T {
+    if (this.cache) return fn();
+    this.cache = {};
+    try { return fn(); } finally { this.cache = null; }
+  }
 
   private changement(n: Notification = { hote: true, joueurs: 'tous' }) {
     this.derniereActivite = Date.now();
@@ -176,6 +201,7 @@ export class Partie {
     const j = this.joueurs.get(id);
     if (!j) return;
     j.connecte = false;
+    this.retirerDeLaFile(id);
     this.changement({ hote: true, joueurs: [] });
     if (this.phase === 'reponses') this.verifierToutLeMondeARepondu();
   }
@@ -185,6 +211,7 @@ export class Partie {
     if (!j) return;
     if (this.phase === 'lobby') { this.joueurs.delete(id); this.tokens.delete(j.token); this.positions.delete(id); }
     else j.connecte = false;
+    this.retirerDeLaFile(id);
     this.changement({ hote: true, joueurs: [] });
   }
 
@@ -196,6 +223,7 @@ export class Partie {
     this.bannis.add(j.token);
     this.positions.delete(id);
     if (this.actif === id) this.actif = null;
+    this.retirerDeLaFile(id);
     this.changement({ hote: true, joueurs: 'tous' });
     if (this.phase === 'reponses') this.verifierToutLeMondeARepondu();
     return true;
@@ -232,10 +260,11 @@ export class Partie {
     this.numero++;
     this.question = q || this.questions[i];
     // l'ordre des réponses (et donc leur couleur) change à chaque fois : la bonne n'est pas toujours la rouge
-    if (this.options.reponsesAleatoires && (this.question.type === 'quiz' || this.question.type === 'sondage') && (this.question.reponses?.length || 0) > 1) {
+    if (this.options.reponsesAleatoires && (this.question.type === 'quiz' || this.question.type === 'sondage' || (aDesChoix(this.question) && this.question.type === 'blindtest')) && (this.question.reponses?.length || 0) > 1) {
       this.question = { ...this.question, reponses: melanger(this.question.reponses!) };
     }
     this.stats = null; this.correction = null;
+    this.buzz.vider(); this.lectureExtrait = 0; this.restantMain = null;
     for (const j of this.joueurs.values()) j.resultat = null;
     this.puzzleMelange = undefined;
     if (this.question.type === 'puzzle') {
@@ -265,7 +294,7 @@ export class Partie {
 
   private apresAnnonce() {
     const q = this.question!;
-    if (q.media?.type === 'youtube' && q.chronoApresVideo) {
+    if (q.media?.type === 'youtube' && q.chronoApresVideo && q.type !== 'blindtest') {
       this.phase = 'video';
       // sécurité : si l'écran ne signale jamais la fin de la vidéo, on démarre quand même
       const duree = q.media.fin ? Math.max(5, q.media.fin - (q.media.debut || 0)) : 600;
@@ -312,6 +341,7 @@ export class Partie {
     return [...this.joueurs.values()].filter((j) => j.connecte && this.estEligible(j.id));
   }
   nbReponses(): number {
+    if (this.estBuzzer && this.phase !== 'resultats') return this.buzz.nbBuzz;
     let n = 0;
     for (const j of this.joueurs.values()) if (j.reponses.has(this.numero) && this.estEligible(j.id)) n++;
     return n;
@@ -319,7 +349,105 @@ export class Partie {
   private verifierToutLeMondeARepondu() {
     if (this.phase !== 'reponses' || this.pause) return;
     const att = this.attendus();
+    if (this.estBuzzer) {
+      // buzzer : la carte se termine quand tout le monde a été refusé (ou par validation / fin du temps)
+      if (att.length > 0 && !this.buzz.main && att.every((j) => this.buzz.estRefuse(j.id))) this.terminerQuestion();
+      return;
+    }
     if (att.length > 0 && att.every((j) => j.reponses.has(this.numero))) this.terminerQuestion();
+  }
+
+  /* ---------------- blind test : buzzer ---------------- */
+
+  /** un joueur buzze ; renvoie sa place dans la file ou un code d'erreur */
+  buzzer(id: string, numero: number): { rang: number } | { erreur: string } {
+    const j = this.joueurs.get(id);
+    if (!j) return { erreur: 'inconnu' };
+    if (!this.estBuzzer || this.phase !== 'reponses' || this.pause || numero !== this.numero) return { erreur: 'tropTard' };
+    if (!this.estEligible(id)) return { erreur: 'pasTonTour' };
+    const avaitMain = !!this.buzz.main;
+    const rang = this.buzz.buzzer(id, Date.now() - this.debutReponses);
+    if (rang == null) return { erreur: 'dejaBuzze' };
+    if (!avaitMain) this.prendreMain();
+    this.changement();
+    return { rang };
+  }
+
+  /** quelqu'un a la main : le chrono s'arrête pendant qu'il répond à voix haute */
+  private prendreMain() {
+    if (this.restantMain != null) return;
+    this.restantMain = this.finPhase != null ? Math.max(0, this.finPhase - Date.now()) : (this.restantPause ?? 0);
+    this.debutMain = Date.now();
+    this.arreterMinuteur();
+    this.finPhase = null;
+  }
+
+  /** la file est vide : le chrono repart (et l'extrait reprend à l'écran) */
+  private rendreMain() {
+    if (this.restantMain == null || this.phase !== 'reponses') { this.restantMain = null; return; }
+    const r = Math.max(1000, this.restantMain);
+    this.restantMain = null;
+    this.debutReponses += (this.pause ? this.debutPause : Date.now()) - this.debutMain;   // le temps passé à répondre ne compte pas
+    if (this.pause) { this.restantPause = r; return; }
+    this.finPhase = Date.now() + r;
+    this.minuter(r, () => this.terminerQuestion());
+  }
+
+  private retirerDeLaFile(id: string) {
+    if (!this.estBuzzer || this.phase !== 'reponses') return;
+    if (this.buzz.retirer(id) && !this.buzz.main) this.rendreMain();
+  }
+
+  /** l'animateur valide la réponse orale (titre et/ou artiste) : points, puis révélation */
+  buzzValider(titre: boolean, artiste: boolean) {
+    if (!this.estBuzzer || this.phase !== 'reponses' || !this.buzz.main) return;
+    const dv = aDeviner(this.question!.blindtest!.deviner);
+    const v = this.buzz.valider(dv.titre ? !!titre : null, dv.artiste ? !!artiste : null);
+    if (!v) return this.buzzRefuser();
+    this.pause = false; this.restantPause = null; this.restantMain = null;
+    this.terminerQuestion();
+  }
+
+  /** l'animateur refuse : la main passe au suivant de la file ; file vide → les autres peuvent buzzer, le chrono repart */
+  buzzRefuser() {
+    if (!this.estBuzzer || this.phase !== 'reponses' || !this.buzz.refuser()) return;
+    if (!this.buzz.main) this.rendreMain();
+    this.changement();
+    this.verifierToutLeMondeARepondu();
+  }
+
+  /** « Rejouer l'extrait » : l'écran relance l'extrait au début */
+  rejouerExtrait() {
+    if (this.question?.type !== 'blindtest' || !['reponses', 'resultats', 'classement'].includes(this.phase)) return;
+    this.lectureExtrait++;
+    this.changement({ hote: true });
+  }
+
+  /** points d'une réponse selon le type (blind test : titre et artiste comptent chacun pour moitié ; buzzer : barème de la carte) */
+  private noter(q: Question, rep: ReponseEnregistree): { correcte: boolean | null; points: number; detail?: Detail | null } {
+    const limite = q.temps * 1000;
+    if (q.type === 'blindtest' && q.blindtest && q.blindtest.mode !== 'qcm') {
+      if (q.blindtest.mode === 'buzzer') {
+        const b = rep.buzz!;
+        if (b.fraction <= 0) return { correcte: false, points: -q.blindtest.buzzer.penalite, detail: rep.detail };
+        return { correcte: true, points: pointsBuzzer(q.blindtest, b.rang, b.fraction, q.points), detail: rep.detail };
+      }
+      const e = evaluerLibre(q.blindtest, rep.reponse as ReponseBlindTest);
+      return { correcte: e.fraction > 0, points: Math.round(pointsReponse(rep.tempsMs, limite, q.points) * e.fraction), detail: { titre: e.titre, artiste: e.artiste } };
+    }
+    const correcte = estCorrecte(q, rep.reponse);
+    return { correcte, points: correcte ? pointsReponse(rep.tempsMs, limite, q.points) : 0 };
+  }
+
+  /** buzzer : les réponses (validée, refusées) deviennent des réponses enregistrées, comme pour les autres types */
+  private enregistrerBuzz() {
+    const ajouter = (b: Buzz, fraction: number, detail: Detail | null) => {
+      const j = this.joueurs.get(b.id);
+      if (j) j.reponses.set(this.numero, { reponse: 'buzz', tempsMs: b.t, correcte: null, points: 0, bonus: 0, buzz: { rang: b.rang, fraction }, detail });
+    };
+    const v = this.buzz.valide;
+    if (v) ajouter(v, v.fraction, { titre: v.titre, artiste: v.artiste });
+    for (const b of this.buzz.refuses) ajouter(b, 0, null);
   }
 
   /** fin du temps (ou tout le monde a répondu, ou « Passer ») : calcul des points */
@@ -328,7 +456,8 @@ export class Partie {
     this.arreterMinuteur();
     const q = this.question!;
     this.memoriserRangs();
-    const limite = q.temps * 1000;
+    if (this.estBuzzer) this.enregistrerBuzz();
+    this.restantMain = null;
     const avecPoints = comptePoints(q);
     const correcteType = estCorrecte(q, null) !== null; // le type a une bonne réponse
     const eligibles: string[] = [];
@@ -339,21 +468,25 @@ export class Partie {
       const rep = j.reponses.get(this.numero);
       if (rep) {
         j.repondues++;
-        rep.correcte = estCorrecte(q, rep.reponse);
+        const n = this.noter(q, rep);
+        rep.correcte = n.correcte;
+        rep.detail = n.detail ?? rep.detail;
         if (rep.correcte) j.bonnes++;
         if (avecPoints) {
           if (rep.correcte) {
             j.serie++;
-            rep.points = pointsReponse(rep.tempsMs, limite, q.points);
+            rep.points = n.points;
             if (this.estPlateau) rep.points = Math.round(rep.points * this.quiz.plateau!.recompenses[this.difficulteEnCours].points);
             rep.bonus = bonusSerie(j.serie);
-          } else j.serie = 0;
-        } else if (correcteType && q.points === 'aucun') {
-          // question sans points : la série ne bouge pas
+          } else {
+            j.serie = 0;
+            rep.points = Math.max(n.points, -j.score);   // pénalité du buzzer : le score ne descend pas sous 0
+          }
         }
+        // (question sans points : la série ne bouge pas)
         j.score += rep.points + rep.bonus;
         this.gainsDerniere.set(j.id, rep.points + rep.bonus);
-        j.resultat = { correcte: rep.correcte, points: rep.points, bonus: rep.bonus, serie: j.serie, repondu: true };
+        j.resultat = { correcte: rep.correcte, points: rep.points, bonus: rep.bonus, serie: j.serie, repondu: true, detail: rep.detail };
       } else {
         if (avecPoints) j.serie = 0;
         j.resultat = { correcte: correcteType ? false : null, points: 0, bonus: 0, serie: j.serie, repondu: false };
@@ -426,6 +559,7 @@ export class Partie {
   /** Bouton « Passer » : annonce → réponses, vidéo → réponses, réponses → résultats */
   passer() {
     if (this.pause) this.mettreEnPause(false);
+    this.restantMain = null;
     if (this.phase === 'annonce') {
       if (this.question?.type === 'diapo') return this.apresQuestion();
       this.arreterMinuteur(); return this.apresAnnonce();
@@ -447,6 +581,7 @@ export class Partie {
       this.pause = false;
       const duree = Date.now() - this.debutPause;
       if (this.phase === 'reponses') this.debutReponses += duree; // la pause ne compte pas dans le temps de réponse
+      if (this.restantMain != null) this.debutMain += duree;     // ni dans le temps où un joueur avait la main (déjà compté)
       if (this.restantPause != null) {
         const r = this.restantPause;
         this.finPhase = Date.now() + r;
@@ -523,6 +658,12 @@ export class Partie {
 
   pions(): PionPlateau[] {
     if (!this.estPlateau) return [];
+    if (this.cache?.pions) return this.cache.pions;
+    const p = this.calculerPions();
+    if (this.cache) this.cache.pions = p;
+    return p;
+  }
+  private calculerPions(): PionPlateau[] {
     if (this.avecEquipes) {
       return this.equipes.map((e) => {
         const membres = [...this.joueurs.values()].filter((j) => j.equipe === e.id);
@@ -754,12 +895,16 @@ export class Partie {
   private publique(q: Question, index: number): QuestionPublique {
     const p: QuestionPublique = {
       index, total: this.estPlateau ? 0 : this.questions.length,
-      type: q.type, texte: q.texte, description: q.description, media: q.media || null,
-      temps: q.temps, points: q.points, chronoApresVideo: !!q.chronoApresVideo && q.media?.type === 'youtube'
+      type: q.type, texte: q.texte, description: q.description, media: q.type === 'blindtest' ? null : q.media || null,
+      temps: q.temps, points: q.points, chronoApresVideo: !!q.chronoApresVideo && q.media?.type === 'youtube' && q.type !== 'blindtest'
     };
-    if (q.musique) p.musique = q.musique;
+    if (q.musique && q.type !== 'blindtest') p.musique = q.musique;
     if (q.son) p.son = q.son;
-    if (q.reponses) p.reponses = q.reponses.map((r) => r.texte);
+    if (q.reponses && (q.type !== 'blindtest' || aDesChoix(q))) p.reponses = q.reponses.map((r) => r.texte);
+    if (q.type === 'blindtest' && q.blindtest?.source) {
+      const b = q.blindtest;
+      p.blindtest = { source: b.source!, debut: b.debut, duree: b.duree, mode: b.mode, deviner: b.deviner };
+    }
     if (q.type === 'quiz' && q.multiple) { p.multiple = true; p.nbAttendu = (q.reponses || []).filter((r) => r.correcte).length; }
     if (q.curseur) p.curseur = { min: q.curseur.min, max: q.curseur.max, pas: q.curseur.pas, unite: q.curseur.unite };
     if (this.puzzleMelange) p.elements = this.puzzleMelange;
@@ -772,6 +917,12 @@ export class Partie {
       case 'texte': return { acceptees: q.acceptees };
       case 'curseur': return { bonne: q.curseur!.bonne, tolerance: q.curseur!.tolerance };
       case 'puzzle': return { ordre: q.elements };
+      case 'blindtest': {
+        const b = q.blindtest!;
+        const c: Correction = { blindtest: { titre: b.titre, artiste: b.artiste, pochette: b.pochette } };
+        if (b.mode === 'qcm') c.bonnes = (q.reponses || []).map((r, i) => (r.correcte ? i : -1)).filter((i) => i >= 0);
+        return c;
+      }
       default: return null;
     }
   }
@@ -779,9 +930,18 @@ export class Partie {
   private calculerStats(q: Question): Statistiques {
     const reps = [...this.joueurs.values()].map((j) => j.reponses.get(this.numero)).filter(Boolean) as ReponseEnregistree[];
     const s: Statistiques = { nbReponses: reps.length, nbCorrectes: reps.filter((r) => r.correcte).length };
-    if (q.type === 'quiz' || q.type === 'vraifaux' || q.type === 'sondage') {
+    if (aDesChoix(q)) {
       s.repartition = (q.reponses || []).map(() => 0);
       for (const r of reps) for (const i of r.reponse as number[]) s.repartition[i]++;
+    } else if (q.type === 'blindtest' && q.blindtest?.mode === 'libre') {
+      const g = new Map<string, { texte: string; n: number; correcte: boolean }>();
+      for (const r of reps) {
+        const t = this.texteReponse(q, r.reponse);
+        const e = g.get(t.toLowerCase()) || { texte: t, n: 0, correcte: !!r.correcte };
+        e.n++;
+        g.set(t.toLowerCase(), e);
+      }
+      s.textes = [...g.values()].sort((a, b) => b.n - a.n).slice(0, 60);
     } else if (q.type === 'texte' || q.type === 'nuage') {
       const g = new Map<string, { texte: string; n: number; correcte: boolean; formes: Map<string, number> }>();
       for (const r of reps) {
@@ -804,6 +964,12 @@ export class Partie {
   }
 
   classement(): LigneClassement[] {
+    if (this.cache?.cl) return this.cache.cl;
+    const cl = this.calculerClassement();
+    if (this.cache) this.cache.cl = cl;
+    return cl;
+  }
+  private calculerClassement(): LigneClassement[] {
     const t = [...this.joueurs.values()].sort((a, b) => b.score - a.score || a.pseudo.localeCompare(b.pseudo));
     let rang = 0, dernier = NaN;
     return t.map((j, i) => {
@@ -818,7 +984,7 @@ export class Partie {
   classementEquipes(): LigneClassement[] {
     if (!this.avecEquipes) return [];
     // plateau : d'abord la position sur le plateau, puis le score
-    const t = this.pions().sort((a, b) => this.ordrePlateau(a, b));
+    const t = [...this.pions()].sort((a, b) => this.ordrePlateau(a, b));
     let rang = 0, cle = '';
     return t.map((p, i) => {
       const c = p.position + ':' + p.score;
@@ -830,7 +996,7 @@ export class Partie {
   /** podium plateau sans équipes : position d'abord, score ensuite */
   private classementPodium(): LigneClassement[] {
     if (!this.estPlateau || this.avecEquipes) return this.classement();
-    const c = this.classement();
+    const c = this.classement().map((l) => ({ ...l }));
     const pos = (id: string) => this.positions.get(id) || 0;
     c.sort((a, b) => this.ordrePlateau({ id: a.id, position: pos(a.id), score: a.score }, { id: b.id, position: pos(b.id), score: b.score }));
     let rang = 0, cle = '';
@@ -862,7 +1028,26 @@ export class Partie {
       equipes: this.avecEquipes ? this.equipes : null,
       derniereQuestion: this.estDerniere(),
       urlJoueur,
-      rapport: this.rapport
+      rapport: this.rapport,
+      blindtest: this.etatBlindTest()
+    };
+  }
+
+  private etatBlindTest(): EtatBlindTestHote | null {
+    const q = this.question;
+    if (q?.type !== 'blindtest' || !q.blindtest || !['annonce', 'reponses', 'resultats', 'classement'].includes(this.phase)) return null;
+    const ligne = (b: Buzz): LigneBuzz => ({ id: b.id, pseudo: this.joueurs.get(b.id)?.pseudo ?? '?', rang: b.rang, delaiMs: b.t });
+    const v = this.buzz.valide;
+    const gagnant = v ? this.joueurs.get(v.id) : undefined;
+    return {
+      lecture: this.lectureExtrait,
+      file: this.buzz.file.map(ligne),
+      refuses: this.buzz.refuses.map(ligne),
+      gagnant: v && gagnant ? { pseudo: gagnant.pseudo, titre: v.titre, artiste: v.artiste, points: gagnant.reponses.get(this.numero)?.points ?? 0 } : null,
+      main: !!this.buzz.main,
+      restant: this.restantMain,
+      pauseAudio: q.blindtest.buzzer.pauseAudio,
+      attendu: q.blindtest.mode === 'buzzer' ? { titre: q.blindtest.titre, artiste: q.blindtest.artiste } : undefined
     };
   }
 
@@ -890,8 +1075,17 @@ export class Partie {
         nbChoix: q.reponses?.length, multiple: q.multiple, nbAttendu: q.nbAttendu,
         curseur: q.curseur, elements: q.elements,
         peutRepondre: eligible && this.phase === 'reponses',
-        pourQui: !eligible ? pionActif?.nom : undefined
+        pourQui: !eligible ? pionActif?.nom : undefined,
+        blindtest: q.blindtest ? { mode: q.blindtest.mode, deviner: q.blindtest.deviner, tempsMs: q.temps * 1000 } : undefined
       };
+      if (this.estBuzzer && this.phase === 'reponses') {
+        const main = this.buzz.main;
+        v.buzz = {
+          rang: this.buzz.position(id), refuse: this.buzz.estRefuse(id),
+          peutBuzzer: eligible && !this.pause && !this.buzz.aBuzze(id),
+          main: main ? this.joueurs.get(main.id)?.pseudo ?? null : null
+        };
+      }
     }
     if ((this.phase === 'resultats' || this.phase === 'classement' || this.phase === 'plateau') && j.resultat) {
       const devant = moi > 0 ? cl.slice(0, moi).reverse().find((l) => l.score > j.score) : undefined;
@@ -950,6 +1144,11 @@ export class Partie {
     if (q.type === 'quiz' || q.type === 'vraifaux' || q.type === 'sondage') return (r as number[]).map((i) => q.reponses?.[i]?.texte ?? '?').join(' + ');
     if (q.type === 'puzzle') return (r as number[]).map((i) => q.elements?.[i] ?? '?').join(' > ');
     if (q.type === 'curseur') return String(r) + (q.curseur?.unite ? ' ' + q.curseur.unite : '');
+    if (q.type === 'blindtest') {
+      if (Array.isArray(r)) return r.map((i) => q.reponses?.[i]?.texte ?? '?').join(' + ');
+      if (r && typeof r === 'object') return [(r as ReponseBlindTest).titre, (r as ReponseBlindTest).artiste].filter(Boolean).join(' — ');
+      return 'Buzz';
+    }
     return String(r);
   }
 }

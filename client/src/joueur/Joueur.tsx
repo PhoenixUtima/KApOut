@@ -2,14 +2,14 @@
 // Le téléphone n'affiche que les blocs couleur + forme ; la question reste sur l'écran projeté.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { FORMES_PION, type VueJoueur, type Equipe, type FormePion } from '@kapout/shared';
+import { FORMES_PION, type VueJoueur, type Equipe, type FormePion, type ReponseJoueur } from '@kapout/shared';
 import { socketJoueur } from '../lib/socket';
 import { synchroniser, useRestant } from '../lib/horloge';
 import { T, erreur as texteErreur } from '../i18n';
 import { Logo } from '../composants/Logo';
 import { IconeForme, bloc, Coche, Croix } from '../composants/Formes';
 import { debloquerSon, correct as sonCorrect, incorrect as sonIncorrect } from '../lib/sons';
-import { SaisieTexte, SaisieCurseur, SaisiePuzzle } from './Saisies';
+import { SaisieTexte, SaisieCurseur, SaisiePuzzle, SaisieBlindTest, BoutonBuzz } from './Saisies';
 import { Icone } from '../composants/Icone';
 import { Plateau } from '../composants/Plateau';
 import { Pion } from '../composants/Pion';
@@ -199,8 +199,9 @@ function ContenuPhase({ vue, onQuitter }: { vue: VueJoueur; onQuitter: () => voi
     case 'reponses':
       if (!q) return null;
       if (!q.peutRepondre && !vue.aRepondu) return <Centre><p className="text-2xl font-black">{T.joueur.pasTonTour(q.pourQui)}</p><p className="mt-3 font-bold opacity-80">{T.joueur.regardeEcran}</p></Centre>;
+      if (q.type === 'blindtest' && vue.buzz) return <><ChronoJoueur vue={vue} /><Buzz key={q.index} vue={vue} /></>;
       if (vue.aRepondu) return <Attente />;
-      return <Saisie key={q.index} vue={vue} />;
+      return <>{q.type === 'blindtest' && <ChronoJoueur vue={vue} />}<Saisie key={q.index} vue={vue} /></>;
     case 'resultats': case 'classement':
       return <Resultat vue={vue} />;
     case 'podium': case 'fin':
@@ -252,7 +253,7 @@ function Saisie({ vue }: { vue: VueJoueur }) {
   const [choix, setChoix] = useState<number[]>([]);
   const [envoye, setEnvoye] = useState(false);
   const [err, setErr] = useState('');
-  const envoyer = (reponse: number[] | string | number) => {
+  const envoyer = (reponse: ReponseJoueur) => {
     if (envoye) return;
     setEnvoye(true);
     navigator.vibrate?.(30);
@@ -260,7 +261,8 @@ function Saisie({ vue }: { vue: VueJoueur }) {
   };
   if (envoye && !err) return <Attente />;
 
-  if (q.type === 'quiz' || q.type === 'vraifaux' || q.type === 'sondage') {
+  if (q.type === 'blindtest' && q.blindtest?.mode === 'libre') return <SaisieBlindTest deviner={q.blindtest.deviner} onEnvoyer={envoyer} erreur={err} />;
+  if (q.type === 'quiz' || q.type === 'vraifaux' || q.type === 'sondage' || (q.type === 'blindtest' && q.blindtest?.mode === 'qcm')) {
     const n = q.nbChoix || 4;
     const multiple = !!q.multiple;
     return (
@@ -291,6 +293,32 @@ function Saisie({ vue }: { vue: VueJoueur }) {
   if (q.type === 'curseur' && q.curseur) return <SaisieCurseur c={q.curseur} onEnvoyer={envoyer} erreur={err} />;
   if (q.type === 'puzzle' && q.elements) return <SaisiePuzzle elements={q.elements} onEnvoyer={envoyer} erreur={err} />;
   return <Centre><p className="text-2xl font-black">{T.joueur.regardeEcran}</p></Centre>;
+}
+
+/** blind test : temps restant (le son est sur l'écran, le téléphone reste muet) */
+function ChronoJoueur({ vue }: { vue: VueJoueur }) {
+  const restant = useRestant(vue.finPhase);
+  const total = vue.question?.blindtest?.tempsMs || 1;
+  return (
+    <div className="flex items-center gap-3 px-3 pt-2">
+      <Icone nom="musique" />
+      <div className="h-3 flex-1 overflow-hidden bg-black/25">
+        <div className="h-full bg-white transition-[width] duration-100 ease-linear" style={{ width: `${restant != null ? Math.min(100, (restant / total) * 100) : 100}%`, opacity: restant == null ? 0.4 : 1 }} />
+      </div>
+      <span className="w-10 text-right font-black">{restant != null ? Math.ceil(restant / 1000) : <Icone nom="pause" />}</span>
+    </div>
+  );
+}
+
+function Buzz({ vue }: { vue: VueJoueur }) {
+  const q = vue.question!;
+  const socket = socketJoueur();
+  const [err, setErr] = useState('');
+  const buzzer = () => {
+    navigator.vibrate?.(60);
+    socket.emit('joueur:buzz', { index: q.index }, (r) => setErr(r.ok ? '' : texteErreur(r.erreur)));
+  };
+  return <BoutonBuzz buzz={vue.buzz!} onBuzz={buzzer} erreur={err} />;
 }
 
 function Resultat({ vue }: { vue: VueJoueur }) {
@@ -324,6 +352,13 @@ function Resultat({ vue }: { vue: VueJoueur }) {
         className="my-6 flex h-24 w-24 items-center justify-center rounded-full border-[6px] border-white/80 bg-white/20">
         {r.correcte ? <Coche taille={56} /> : <Croix taille={56} />}
       </motion.div>
+      {r.detail && (r.detail.titre != null || r.detail.artiste != null) && (
+        <div className="mb-3 flex gap-2">
+          {(['titre', 'artiste'] as const).filter((k) => r.detail![k] != null).map((k) => (
+            <span key={k} className={'px-3 py-1 font-black ' + (r.detail![k] ? 'bg-white text-[#26890c]' : 'bg-black/30')}>{r.detail![k] ? '✓' : '✗'} {T.blindtest.detail[k]}</span>
+          ))}
+        </div>
+      )}
       {r.correcte && r.serie > 1 && <p className="mb-2 rounded-full bg-black/25 px-4 py-1 font-black"><Icone nom="flamme" className="mr-1 align-[-0.15em]" />{T.joueur.serie(r.serie)}</p>}
       {(r.points > 0 || r.bonus > 0) && (
         <motion.p initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3 }} className="rounded-lg bg-black/25 px-6 py-2 text-3xl font-black">+ {r.points + r.bonus}</motion.p>

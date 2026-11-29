@@ -6,6 +6,7 @@ import { IconeForme, bloc } from '../composants/Formes';
 import { MediaVue } from '../composants/MediaVue';
 import { ModaleMedia } from './ModaleMedia';
 import { Icone } from '../composants/Icone';
+import { EditeurBlindTest } from './EditeurBlindTest';
 
 interface Props { q: Question; onChange: (q: Question) => void; notifier: (t: string, type?: 'ok' | 'erreur') => void }
 
@@ -17,8 +18,10 @@ export function EditeurQuestion({ q, onChange, notifier }: Props) {
       <input className="w-full max-w-4xl rounded-lg bg-white px-5 py-4 text-center text-2xl font-black shadow-md outline-none placeholder:text-gray-300 focus:ring-4 focus:ring-k-violet/30"
         maxLength={300} placeholder={diapo ? T.editeur.titreDiapo : T.editeur.questionPlaceholder} value={q.texte} onChange={(e) => onChange({ ...q, texte: e.target.value })} />
 
-      {/* média */}
-      <div className="flex w-full max-w-4xl flex-1 items-center justify-center">
+      {q.type === 'blindtest' && <div className="w-full max-w-4xl"><EditeurBlindTest q={q} onChange={onChange} notifier={notifier} /></div>}
+
+      {/* média (le blind test a son propre extrait) */}
+      {q.type !== 'blindtest' && <div className="flex w-full max-w-4xl flex-1 items-center justify-center">
         {q.media ? (
           <div className="relative flex max-h-[38vh] min-h-40 w-full justify-center">
             <MediaVue media={q.media} lecture={false} className="max-h-[38vh] w-full max-w-2xl" />
@@ -32,8 +35,8 @@ export function EditeurQuestion({ q, onChange, notifier }: Props) {
             <span className="text-4xl">＋</span>{T.editeur.ajouterMedia}
           </button>
         )}
-      </div>
-      {q.media?.type === 'youtube' && (
+      </div>}
+      {q.media?.type === 'youtube' && q.type !== 'blindtest' && (
         <div className="flex items-center gap-3 rounded-lg bg-white px-4 py-2 text-sm font-bold shadow">
           ▶️ YouTube
           <label className="flex items-center gap-1">{T.editeur.debut}
@@ -59,7 +62,7 @@ export function EditeurQuestion({ q, onChange, notifier }: Props) {
   );
 }
 
-function Choix({ q, onChange }: { q: Question; onChange: (q: Question) => void }) {
+export function Choix({ q, onChange }: { q: Question; onChange: (q: Question) => void }) {
   const rep = q.reponses || [];
   const sondage = q.type === 'sondage';
   const basculer = (i: number) => {

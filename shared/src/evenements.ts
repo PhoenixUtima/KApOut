@@ -1,7 +1,7 @@
 // KApOut — événements Socket.IO (liste typée, partagée entre serveur et interfaces).
 // Principe : le serveur fait autorité. Il envoie à chacun une « vue » complète de ce qu'il doit afficher
 // (événement `etat`), recalculée à chaque changement. Une reconnexion = on renvoie la vue, rien d'autre.
-import type { Media, ModeJeu, Points, TypeQuestion, TypeCase, Equipe, Difficulte, ObjectifPlateau, FormePion } from './types';
+import type { Media, ModeJeu, Points, TypeQuestion, TypeCase, Equipe, Difficulte, ObjectifPlateau, FormePion, SourceAudio, ModeBlindTest, DevinerBlindTest } from './types';
 import type { Playlist } from './musiques';
 import type { ReponseJoueur } from './regles';
 
@@ -30,6 +30,8 @@ export interface QuestionPublique {
   curseur?: { min: number; max: number; pas: number; unite: string };
   elements?: { texte: string; i: number }[]; // puzzle : ordre mélangé (i = indice d'origine)
   nbAttendu?: number;            // nombre de réponses attendues (bonnes réponses multiples)
+  /** blind test : de quoi jouer l'extrait (le titre et l'artiste ne sont révélés qu'aux résultats) */
+  blindtest?: { source: SourceAudio; debut: number; duree: number; mode: ModeBlindTest; deviner: DevinerBlindTest };
 }
 
 /** Ce qu'on révèle aux résultats */
@@ -38,6 +40,8 @@ export interface Correction {
   acceptees?: string[];          // texte
   bonne?: number; tolerance?: number; // curseur
   ordre?: string[];              // puzzle (bon ordre)
+  /** blind test : la révélation */
+  blindtest?: { titre: string; artiste: string; pochette?: string | null };
 }
 
 export interface Statistiques {
@@ -51,6 +55,25 @@ export interface Statistiques {
 export interface LigneClassement {
   id: string; nom: string; score: number; rang: number; couleur?: string;
   ancienRang?: number; gain?: number; serie?: number;
+}
+
+/** blind test en mode buzzer : un buzz dans la file (ordre décidé par l'heure de réception du serveur) */
+export interface LigneBuzz { id: string; pseudo: string; rang: number; delaiMs: number }
+
+export interface EtatBlindTestHote {
+  /** incrémenté par « Rejouer l'extrait » : l'écran relance l'extrait au début */
+  lecture: number;
+  /** buzzer : file d'attente (le premier a la main), joueurs refusés, réponse validée */
+  file: LigneBuzz[];
+  refuses: LigneBuzz[];
+  gagnant: { pseudo: string; titre: boolean | null; artiste: boolean | null; points: number } | null;
+  /** un joueur a la main : chrono arrêté, extrait en pause si réglé ainsi */
+  main: boolean;
+  /** temps restant au chrono arrêté (ms) pendant qu'un joueur a la main */
+  restant: number | null;
+  pauseAudio: boolean;
+  /** la bonne réponse, pour que l'animateur juge à l'oral (montrée seulement sur sa fenêtre, à la demande) */
+  attendu?: { titre: string; artiste: string };
 }
 
 export interface JoueurLobby { id: string; pseudo: string; connecte: boolean; equipe?: string | null; a_repondu?: boolean }
@@ -123,6 +146,7 @@ export interface VueHote {
   derniereQuestion: boolean;
   urlJoueur?: string;
   rapport?: string | null;       // fichier du rapport une fois la partie finie
+  blindtest?: EtatBlindTestHote | null;
 }
 
 /** Vue d'un joueur (téléphone) : uniquement ce dont il a besoin. */
@@ -138,11 +162,16 @@ export interface VueJoueur {
     elements?: { texte: string; i: number }[];
     peutRepondre: boolean;          // false = ce n'est pas son tour (plateau) / vidéo en cours
     pourQui?: string;               // plateau : nom du pion qui répond
+    blindtest?: { mode: ModeBlindTest; deviner: DevinerBlindTest; tempsMs: number };
   } | null;
+  /** blind test en mode buzzer : sa place dans la file (1 = il a la main), refusé, qui a la main */
+  buzz?: { rang: number | null; refuse: boolean; peutBuzzer: boolean; main: string | null } | null;
   aRepondu: boolean;
   resultat?: {
     correcte: boolean | null; points: number; bonus: number; serie: number;
     repondu: boolean; ecartAvecSuivant?: number | null; rangSuivant?: number | null;
+    /** blind test : ce qui était juste (titre / artiste ; null = pas demandé) */
+    detail?: { titre: boolean | null; artiste: boolean | null } | null;
   } | null;
   plateau?: {
     position: number; nbCases: number; actif: boolean; nomActif?: string; gagnant?: string | null; difficulte?: Difficulte | null;
@@ -174,6 +203,8 @@ export interface ClientVersServeur {
   'joueur:repondre': (p: { index: number; reponse: ReponseJoueur }, ack: Ack) => void;
   'joueur:quitter': () => void;
   'joueur:pion': (forme: FormePion) => void;
+  /** blind test, mode buzzer : un seul buzz par carte */
+  'joueur:buzz': (p: { index: number }, ack: Ack<{ rang: number }>) => void;
   /* animateur (clé de l'appli obligatoire à la connexion) */
   'hote:creer': (p: CreerPartie, ack: Ack<{ pin: string }>) => void;
   'hote:suivre': (pin: string | null, ack: Ack<{ pin: string }>) => void;
@@ -188,6 +219,11 @@ export interface ClientVersServeur {
   'hote:options': (o: Partial<OptionsPartie>) => void;
   'hote:changerEquipe': (p: { joueurId: string; equipe: string }) => void;
   'hote:melangerEquipes': () => void;
+  /* blind test */
+  'hote:rejouerExtrait': () => void;
+  /** le joueur qui a la main a bien répondu (validation partielle possible : titre seul / artiste seul) */
+  'hote:buzzValider': (p: { titre: boolean; artiste: boolean }) => void;
+  'hote:buzzRefuser': () => void;
   /* plateau */
   'hote:plateauActif': (pionId: string) => void;
   'hote:plateauTourSuivant': () => void;

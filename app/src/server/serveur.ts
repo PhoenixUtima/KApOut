@@ -101,6 +101,30 @@ export function creerServeur(ctx: Contexte) {
     return { src: await stockage.enregistrerImage(buf) };
   }));
 
+  // fichier audio du PC pour un blind test (mp3, ogg…), gardé tel quel dans Donnees/Medias
+  api.post('/medias/son', (req, res) => envoyer(res, async () => {
+    const m = String(req.body?.donnees || '').match(/^data:(audio\/[\w.+-]+|video\/(?:ogg|webm|mp4));base64,(.+)$/);
+    if (!m) throw new Error('sonInvalide');
+    const buf = Buffer.from(m[2], 'base64');
+    if (buf.length > 25e6) throw new Error('sonTropGrand');
+    const ext = String(req.body?.nom || '').match(/\.(mp3|ogg|oga|wav|webm|flac|m4a|aac)$/i)?.[1] || ({ 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/flac': 'flac', 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/aac': 'aac' } as Record<string, string>)[m[1]] || 'ogg';
+    return { src: await stockage.enregistrerSon(buf, ext) };
+  }));
+
+  // vidéo YouTube : existe-t-elle, peut-on l'intégrer (lecteur dans l'appli) ? + titre et chaîne pour préremplir le blind test
+  api.get('/youtube/:id', (req, res) => envoyer(res, async () => {
+    const id = String(req.params.id);
+    if (!/^[\w-]{11}$/.test(id)) throw new Error('urlInvalide');
+    let r: globalThis.Response;
+    try {
+      r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id), { signal: AbortSignal.timeout(8000) });
+    } catch { return { etat: 'horsLigne' }; }
+    if (r.status === 401 || r.status === 403) return { etat: 'nonIntegrable' };
+    if (!r.ok) return { etat: 'introuvable' };
+    const j: any = await r.json().catch(() => ({}));
+    return { etat: 'ok', titre: String(j.title || ''), chaine: String(j.author_name || '') };
+  }));
+
   api.get('/rapports', (req, res) => envoyer(res, () => stockage.listerRapports()));
   api.get('/rapports/:f', (req, res) => envoyer(res, () => {
     const r = stockage.lireRapport(req.params.f);
@@ -210,7 +234,7 @@ export function creerServeur(ctx: Contexte) {
   // images des quiz (noms = empreinte du contenu, impossibles à deviner)
   app.use('/medias', (req, res, next) => {
     const f = path.basename(decodeURIComponent(req.path));
-    if (!/^[\w.-]+\.(webp|png|jpe?g|gif|ogg|oga|mp3|wav|webm|flac)$/i.test(f)) return res.status(404).end();
+    if (!/^[\w.-]+\.(webp|png|jpe?g|gif|ogg|oga|mp3|wav|webm|flac|m4a|aac)$/i.test(f)) return res.status(404).end();
     const p = path.join(stockage.dossier('Medias'), f);
     if (!fs.existsSync(p)) return res.status(404).end();
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -248,16 +272,18 @@ export function creerServeur(ctx: Contexte) {
       if (!attenteHote.has(p.pin)) {
         attenteHote.set(p.pin, setTimeout(() => {
           attenteHote.delete(p.pin);
-          if (parties.get(p.pin) === p) io.to(salleHote(p.pin)).emit('hote:etat', p.vueHote(urlJoueur()));
+          if (parties.get(p.pin) === p) io.to(salleHote(p.pin)).emit('hote:etat', p.lot(() => p.vueHote(urlJoueur())));
         }, 80));
       }
     }
     if (n.joueurs) {
       const ids = n.joueurs === 'tous' ? [...p.joueurs.keys()] : n.joueurs;
-      for (const id of ids) {
-        const v = p.vueJoueur(id);
-        if (v) io.to(salleJoueur(p.pin, id)).emit('joueur:etat', v);
-      }
+      p.lot(() => {
+        for (const id of ids) {
+          const v = p.vueJoueur(id);
+          if (v) io.to(salleJoueur(p.pin, id)).emit('joueur:etat', v);
+        }
+      });
     }
   }
 
@@ -320,6 +346,15 @@ export function creerServeur(ctx: Contexte) {
       if (!p || !id || socket.data.role !== 'joueur') return typeof ack === 'function' && ack({ ok: false, erreur: 'inconnu' });
       const err = p.repondre(id, Number(d?.index), d?.reponse);
       if (typeof ack === 'function') ack(err ? { ok: false, erreur: err } : { ok: true });
+    });
+
+    socket.on('joueur:buzz', (d, ack) => {
+      const p = partieDuSocket();
+      const id = socket.data.joueurId;
+      if (typeof ack !== 'function') return;
+      if (!p || !id || socket.data.role !== 'joueur') return ack({ ok: false, erreur: 'inconnu' });
+      const r = p.buzzer(id, Number(d?.index));
+      ack('erreur' in r ? { ok: false, erreur: r.erreur } : { ok: true, rang: r.rang });
     });
 
     socket.on('joueur:pion', (forme) => {
@@ -399,6 +434,9 @@ export function creerServeur(ctx: Contexte) {
     });
     socket.on('hote:changerEquipe', (d) => partieDuSocket()?.changerEquipe(String(d?.joueurId), String(d?.equipe)));
     socket.on('hote:melangerEquipes', avecPartie((p) => p.melangerEquipes()));
+    socket.on('hote:rejouerExtrait', avecPartie((p) => p.rejouerExtrait()));
+    socket.on('hote:buzzValider', (d) => partieDuSocket()?.buzzValider(!!d?.titre, !!d?.artiste));
+    socket.on('hote:buzzRefuser', avecPartie((p) => p.buzzRefuser()));
     socket.on('hote:fermer', avecPartie((p) => fermerPartie(p)));
     socket.on('hote:plateauActif', (id) => partieDuSocket()?.plateauActif(String(id)));
     socket.on('hote:plateauTourSuivant', avecPartie((p) => p.plateauTourSuivant()));

@@ -23,7 +23,7 @@ import { Icone } from '../composants/Icone';
 
 interface Props { id: string; onRetour: () => void; onJouer: (id: string) => void; notifier: (t: string, type?: 'ok' | 'erreur') => void; onParametres: () => void }
 
-const ICONES: Record<TypeQuestion, string> = { quiz: '◆', vraifaux: '✓✗', texte: '⌨', curseur: '⟷', puzzle: '⇅', sondage: '▥', nuage: '☁', diapo: '▭' };
+const ICONES: Record<TypeQuestion, string> = { quiz: '◆', vraifaux: '✓✗', texte: '⌨', curseur: '⟷', puzzle: '⇅', sondage: '▥', nuage: '☁', diapo: '▭', blindtest: '♫' };
 
 export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props) {
   const [quiz, setQuiz] = useState<Quiz | null>(null);
@@ -185,7 +185,7 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
                 <ChoixDifficulte valeur={q.difficulte || 'moyen'} onChange={(d) => majQuestion({ ...q, difficulte: d })} />
               </Reglage>
             )}
-            {q.type !== 'diapo' && (
+            {q.type !== 'diapo' && q.type !== 'blindtest' && (
               <Reglage titre={T.musiques.musiqueQuestion}>
                 <select className="champ" value={q.musique || ''} onChange={(e) => majQuestion({ ...q, musique: e.target.value || undefined })}>
                   <option value="">{T.musiques.selonPartie}</option>
@@ -214,7 +214,7 @@ export function Editeur({ id, onRetour, onJouer, notifier, onParametres }: Props
                 </select>
               </Reglage>
             )}
-            {q.media?.type === 'youtube' && q.type !== 'diapo' && (
+            {q.media?.type === 'youtube' && q.type !== 'diapo' && q.type !== 'blindtest' && (
               <Reglage titre={T.editeur.chrono}>
                 <select className="champ" value={q.chronoApresVideo ? '1' : '0'} onChange={(e) => majQuestion({ ...q, chronoApresVideo: e.target.value === '1' })}>
                   <option value="0">{T.editeur.chronoPendant}</option>

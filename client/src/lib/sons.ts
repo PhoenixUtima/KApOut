@@ -272,3 +272,12 @@ export function intro() {
   note(a.c, a.m, 84, t + 1.55, 1.2, 'sine', 0.12);
   bruit(a.c, a.m, t + 1.25, 0.9, 0.12, 5000);
 }
+
+/** blind test : un joueur vient de buzzer */
+export function buzz() {
+  const a = audio(); if (!a) return;
+  const t = a.c.currentTime;
+  note(a.c, a.m, 50, t, 0.32, 'square', 0.16);
+  note(a.c, a.m, 62, t, 0.32, 'sawtooth', 0.08);
+  note(a.c, a.m, 74, t + 0.02, 0.18, 'square', 0.06);
+}

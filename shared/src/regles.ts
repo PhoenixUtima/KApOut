@@ -1,7 +1,8 @@
 // KApOut — règles du jeu : calcul des points, vérification des réponses, outils communs.
 // Code pur (sans dépendance) : utilisé par le serveur, l'interface et les tests.
 import { ficheMusique, PLAYLISTS } from './musiques';
-import type { Question, Points, Quiz, TypeQuestion, ReglagePlateau, CasePlateau, Equipe, Media, Difficulte, ObjectifPlateau } from './types';
+import type { Question, Points, Quiz, TypeQuestion, ReglagePlateau, CasePlateau, Equipe, Media, Difficulte, ObjectifPlateau, ReponseBlindTest } from './types';
+import { blindTestParDefaut, nettoyerBlindTest, evaluerLibre, aDeviner, QUESTION_BLINDTEST_DEFAUT } from './blindtest';
 import { FORMAT_QUIZ, TEMPS_POSSIBLES } from './types';
 
 /* ---------------- points ---------------- */
@@ -44,11 +45,26 @@ export function normaliserTexte(s: string): string {
 /** Réponse envoyée par un joueur, selon le type :
  *  quiz / vraifaux / sondage : number[] (indices choisis)
  *  texte / nuage : string ; curseur : number ; puzzle : number[] (indices d'origine dans l'ordre proposé) */
-export type ReponseJoueur = number[] | string | number;
+export type ReponseJoueur = number[] | string | number | ReponseBlindTest;
+
+/** types dont la réponse est un choix parmi des blocs de couleur */
+export const aDesChoix = (q: Pick<Question, 'type' | 'blindtest'>) =>
+  q.type === 'quiz' || q.type === 'vraifaux' || q.type === 'sondage' || (q.type === 'blindtest' && q.blindtest?.mode === 'qcm');
 
 /** Valide la forme d'une réponse (le client n'est jamais cru). Renvoie la réponse nettoyée ou null. */
 export function nettoyerReponse(q: Question, r: unknown): ReponseJoueur | null {
   switch (q.type) {
+    case 'blindtest': {
+      const bt = q.blindtest;
+      if (!bt || bt.mode === 'buzzer') return null;   // buzzer : c'est l'animateur qui valide
+      if (bt.mode === 'qcm') return nettoyerReponse({ ...q, type: 'quiz', multiple: false }, r);
+      if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+      const dv = aDeviner(bt.deviner), x = r as Record<string, unknown>;
+      const out: ReponseBlindTest = {};
+      if (dv.titre && typeof x.titre === 'string' && x.titre.trim()) out.titre = x.titre.trim().slice(0, 100);
+      if (dv.artiste && typeof x.artiste === 'string' && x.artiste.trim()) out.artiste = x.artiste.trim().slice(0, 100);
+      return out.titre || out.artiste ? out : null;
+    }
     case 'quiz': case 'vraifaux': case 'sondage': {
       const n = (q.reponses || []).length;
       if (!Array.isArray(r)) return null;
@@ -103,6 +119,12 @@ export function estCorrecte(q: Question, r: ReponseJoueur | null): boolean | nul
     case 'puzzle': {
       const o = r as number[];
       return o.every((x, i) => x === i);
+    }
+    case 'blindtest': {
+      const bt = q.blindtest;
+      if (!bt || bt.mode === 'buzzer') return false;
+      if (bt.mode === 'qcm') return estCorrecte({ ...q, type: 'quiz', multiple: false }, r);
+      return evaluerLibre(bt, r as ReponseBlindTest).fraction > 0;
     }
     default: return null;
   }
@@ -248,11 +270,13 @@ export function nouvelleQuestion(type: TypeQuestion = 'quiz'): Question {
 export function adapterType(q: Question, type: TypeQuestion): Question {
   const n: Question = { ...q, type };
   const rep = q.reponses || [];
-  if (type === 'quiz' || type === 'sondage') {
+  if (type === 'quiz' || type === 'sondage' || type === 'blindtest') {
     const base = rep.length >= 2 ? rep.slice(0, 4) : [];
     while (base.length < 4) base.push({ texte: '', correcte: false });
     n.reponses = base.map((r) => ({ texte: q.type === 'vraifaux' ? '' : r.texte, correcte: type === 'sondage' ? false : r.correcte }));
-    if (type === 'quiz' && !n.reponses.some((r) => r.correcte)) n.reponses[0].correcte = true;
+    if (type !== 'sondage' && !n.reponses.some((r) => r.correcte)) n.reponses[0].correcte = true;
+    // une seule bonne réponse au blind test (QCM)
+    if (type === 'blindtest') { const k = n.reponses.findIndex((r) => r.correcte); n.reponses = n.reponses.map((r, i) => ({ ...r, correcte: i === k })); }
   } else if (type === 'vraifaux') {
     const vrai = rep[0]?.correcte ?? true;
     n.reponses = [{ texte: 'Vrai', correcte: vrai }, { texte: 'Faux', correcte: !vrai }];
@@ -267,6 +291,11 @@ export function adapterType(q: Question, type: TypeQuestion): Question {
   if (type === 'sondage' || type === 'nuage' || type === 'diapo') n.points = 'aucun';
   else if (q.points === 'aucun' && SANS_POINTS.includes(q.type)) n.points = 'standard';
   if (type === 'diapo') n.description = q.description || '';
+  if (type === 'blindtest') {
+    n.blindtest = q.blindtest || blindTestParDefaut();
+    if (!n.texte.trim()) n.texte = QUESTION_BLINDTEST_DEFAUT;
+    if (n.temps < 10) n.temps = 20;
+  } else delete n.blindtest;
   return n;
 }
 
@@ -309,7 +338,7 @@ export function normaliserQuiz(x: any): Quiz {
   const qs = Array.isArray(x.questions) ? x.questions : [];
   q.questions = qs.slice(0, 300).map((y: any) => {
     const type: TypeQuestion = ([
-      'quiz', 'vraifaux', 'texte', 'curseur', 'puzzle', 'sondage', 'nuage', 'diapo'
+      'quiz', 'vraifaux', 'texte', 'curseur', 'puzzle', 'sondage', 'nuage', 'diapo', 'blindtest'
     ] as TypeQuestion[]).includes(y?.type) ? y.type : 'quiz';
     let n: Question = {
       id: typeof y?.id === 'string' && y.id ? y.id.slice(0, 40) : nouvelId(),
@@ -331,6 +360,7 @@ export function normaliserQuiz(x: any): Quiz {
     if (estDifficulte(y?.difficulte)) n.difficulte = y.difficulte;
     if (ficheMusique(y?.musique)?.ambiances.includes('question')) n.musique = y.musique;
     if (typeof y?.son === 'string' && /^medias\/[\w.-]+\.(ogg|oga|mp3|wav|webm|flac)$/i.test(y.son)) n.son = y.son;
+    if (type === 'blindtest') n.blindtest = nettoyerBlindTest(y?.blindtest);
     n = adapterType(n, type);
     if (type === 'vraifaux' && Array.isArray(y?.reponses)) {
       const vrai = !!y.reponses[0]?.correcte;
@@ -389,13 +419,25 @@ export function problemesQuestion(q: Question): string[] {
   if (q.type === 'texte' && !(q.acceptees || []).some((a) => a.trim())) p.push('Aucune réponse acceptée');
   if (q.type === 'puzzle' && (q.elements || []).filter((e) => e.trim()).length < 3) p.push('Au moins 3 éléments');
   if (q.type === 'curseur' && q.curseur && q.curseur.max <= q.curseur.min) p.push('Le maximum doit dépasser le minimum');
+  if (q.type === 'blindtest') {
+    const bt = q.blindtest;
+    if (!bt?.source) p.push('Extrait manquant (lien YouTube ou fichier audio)');
+    else if (bt.mode === 'qcm') {
+      if ((q.reponses || []).filter((r) => r.texte.trim()).length < 2) p.push('Au moins 2 réponses');
+      if (!(q.reponses || []).some((r) => r.correcte && r.texte.trim())) p.push('Aucune bonne réponse');
+    } else {
+      const dv = aDeviner(bt.deviner);
+      if (dv.titre && !bt.titre.trim()) p.push('Titre du morceau manquant');
+      if (dv.artiste && !bt.artiste.trim()) p.push('Artiste manquant');
+    }
+  }
   return p;
 }
 
 /** Prépare une question pour le jeu : retire les réponses vides (quiz, sondage, puzzle). */
 export function questionJouable(q: Question): Question {
   const n: Question = { ...q };
-  if (q.type === 'quiz' || q.type === 'sondage') n.reponses = (q.reponses || []).filter((r) => r.texte.trim());
+  if (q.type === 'quiz' || q.type === 'sondage' || q.type === 'blindtest') n.reponses = (q.reponses || []).filter((r) => r.texte.trim());
   if (q.type === 'puzzle') n.elements = (q.elements || []).filter((e) => e.trim());
   if (q.type === 'texte') n.acceptees = (q.acceptees || []).filter((a) => a.trim());
   return n;

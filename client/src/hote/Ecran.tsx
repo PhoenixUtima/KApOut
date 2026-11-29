@@ -86,11 +86,11 @@ function useSonsPartie(vue: VueHote, actif: boolean, socket: SocketK) {
     const m = vue.options.musique, l = vue.options.playlist || 'melange';
     if (vue.phase === 'lobby') sons.musique(m ? 'lobby' : '', l);
     else if (vue.phase === 'plateau') sons.musique(m ? 'plateau' : '', l);
-    else if (vue.phase === 'reponses') sons.musique(m && !vue.pause ? 'question' : '', l, vue.question?.musique);
+    else if (vue.phase === 'reponses') sons.musique(m && !vue.pause && vue.question?.type !== 'blindtest' ? 'question' : '', l, vue.question?.musique);
     else if (vue.phase === 'classement') sons.musique(m ? 'lobby' : '', l);
     else if (vue.phase === 'podium' || vue.phase === 'fin') sons.musique(m ? 'podium' : '', l);
     else sons.musique('', l);
-  }, [actif, vue.phase, vue.options.musique, vue.options.playlist, vue.pause, vue.question?.musique]);
+  }, [actif, vue.phase, vue.options.musique, vue.options.playlist, vue.pause, vue.question?.musique, vue.question?.type]);
 
   useEffect(() => () => sons.musique(''), []);
   // bruitage de la question (trouvé par l'IA) : une fois, quand la question apparaît

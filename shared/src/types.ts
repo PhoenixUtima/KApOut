@@ -12,9 +12,49 @@ export type TypeQuestion =
   | 'puzzle'    // remettre dans l'ordre
   | 'sondage'   // pas de points
   | 'nuage'     // nuage de mots
-  | 'diapo';    // diapositive sans réponse
+  | 'diapo'     // diapositive sans réponse
+  | 'blindtest'; // extrait musical à reconnaître (QCM, réponse libre ou buzzer)
 
-export const TYPES_QUESTION: TypeQuestion[] = ['quiz', 'vraifaux', 'texte', 'curseur', 'puzzle', 'sondage', 'nuage', 'diapo'];
+export const TYPES_QUESTION: TypeQuestion[] = ['quiz', 'vraifaux', 'texte', 'curseur', 'puzzle', 'sondage', 'nuage', 'diapo', 'blindtest'];
+
+/* ---------------- blind test ---------------- */
+
+export type ModeBlindTest = 'qcm' | 'libre' | 'buzzer';
+export const MODES_BLINDTEST: ModeBlindTest[] = ['qcm', 'libre', 'buzzer'];
+/** ce que les joueurs doivent trouver (réponse libre et buzzer) */
+export type DevinerBlindTest = 'titre' | 'artiste' | 'les2';
+export const DEVINER_BLINDTEST: DevinerBlindTest[] = ['titre', 'artiste', 'les2'];
+/** extrait : vidéo YouTube ou fichier audio du PC (copié dans Donnees/Medias) */
+export type SourceAudio = { type: 'youtube'; id: string } | { type: 'fichier'; src: string };
+export const DUREES_EXTRAIT = [5, 10, 15, 20, 30, 45, 60] as const;
+
+export interface ReglageBuzzer {
+  /** l'extrait se met en pause quand un joueur a la main (et reprend si la file se vide) */
+  pauseAudio: boolean;
+  /** fixe : mêmes points pour tous ; degressif : moins de points selon le rang d'arrivée du buzz */
+  bareme: 'fixe' | 'degressif';
+  points: number;
+  /** points retirés pour une mauvaise réponse (0 = aucune pénalité) */
+  penalite: number;
+}
+
+export interface ReglageBlindTest {
+  source: SourceAudio | null;
+  debut: number;               // secondes
+  duree: number;               // secondes (DUREES_EXTRAIT)
+  mode: ModeBlindTest;
+  deviner: DevinerBlindTest;
+  titre: string;
+  artiste: string;
+  variantesTitre: string[];
+  variantesArtiste: string[];
+  /** pochette montrée à la révélation (sinon la miniature YouTube) */
+  pochette?: string | null;
+  buzzer: ReglageBuzzer;
+}
+
+/** Réponse libre d'un joueur au blind test */
+export interface ReponseBlindTest { titre?: string; artiste?: string }
 
 export const TEMPS_POSSIBLES = [5, 10, 20, 30, 60, 90, 120, 240] as const;
 
@@ -54,6 +94,8 @@ export interface Question {
   musique?: string;
   /** bruitage lié à la question (medias/xxx.ogg…), joué sur l'écran au début de la question */
   son?: string;
+  /** blind test : extrait, mode de réponse, bonne réponse (le mode QCM utilise `reponses`) */
+  blindtest?: ReglageBlindTest;
 }
 
 /* ---------------- mode jeu de plateau ---------------- */

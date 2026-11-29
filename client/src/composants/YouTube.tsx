@@ -5,7 +5,7 @@ import { T } from '../i18n';
 declare global { interface Window { YT?: any; onYouTubeIframeAPIReady?: () => void } }
 
 let chargement: Promise<any> | null = null;
-function chargerApi(): Promise<any> {
+export function chargerApi(): Promise<any> {
   if (window.YT?.Player) return Promise.resolve(window.YT);
   if (chargement) return chargement;
   chargement = new Promise((ok, ko) => {
