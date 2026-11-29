@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Partie, DUREE_ANNONCE, OPTIONS_DEFAUT } from '../app/src/server/partie';
+import { Partie, DUREE_ANNONCE, DUREE_DE, OPTIONS_DEFAUT } from '../app/src/server/partie';
 // la plupart des tests répondent « réponse n°0 = la bonne » : ordre fixe ici, le mélange a ses propres tests
 OPTIONS_DEFAUT.reponsesAleatoires = false;
 const DUREE_AUTO = 10000;
@@ -507,7 +507,7 @@ describe('plateau : cases spéciales', () => {
     for (let i = 1; i <= 6; i++) qz.plateau.cases[i] = { type: 'cible', effet: 3 };
     const { p, js: [a] } = partie(qz, 2);
     const de = p.plateauDe()!;
-    vi.advanceTimersByTime(1600 + 1300 + de * DUREE_UN_PAS);
+    vi.advanceTimersByTime(DUREE_DE + 1300 + de * DUREE_UN_PAS);
     const ch = p.vueHote().plateau!.choix!;
     expect(ch).toMatchObject({ type: 'cible', pion: a.id, effet: 3 });
     expect(ch.cibles).toHaveLength(2);   // un bonus peut être pour soi
@@ -594,7 +594,7 @@ describe('plateau : règles de base automatiques', () => {
     const de = p.vueHote().plateau!.de.valeur!;
     expect(de).toBeGreaterThanOrEqual(1);
     expect(p.plateauDe()).toBeNull(); // un seul jet par tour
-    vi.advanceTimersByTime(1600);
+    vi.advanceTimersByTime(DUREE_DE);
     expect(p.pions().find((x) => x.id === a.joueur.id)?.position).toBe(de);
     expect(p.pions().find((x) => x.id === a.joueur.id)?.trajet?.cases).toEqual(Array.from({ length: de }, (_, k) => k + 1)); // case par case
     vi.advanceTimersByTime(1300 + de * DUREE_UN_PAS);
@@ -619,7 +619,7 @@ describe('plateau : règles de base automatiques', () => {
     if (!a.ok || !b.ok) throw new Error();
     p.demarrer();
     const de = p.plateauDe()!;
-    vi.advanceTimersByTime(1600 + 1300 + de * DUREE_UN_PAS);
+    vi.advanceTimersByTime(DUREE_DE + 1300 + de * DUREE_UN_PAS);
     expect(p.vueHote().plateau?.evenement?.type).toBe('malus');
     expect(p.pions().find((x) => x.id === a.joueur.id)?.position).toBe(de - 1);
     vi.advanceTimersByTime(2400 + DUREE_UN_PAS);

@@ -1,8 +1,8 @@
 // Plateau en circuit (objectif « premier à N points ») : tracé, embranchements, recul, cases bonus / malus, case blind test.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Partie, DUREE_ANNONCE, DUREE_CHOIX, OPTIONS_DEFAUT } from '../app/src/server/partie';
+import { Partie, DUREE_ANNONCE, DUREE_CHOIX, DUREE_DE, OPTIONS_DEFAUT } from '../app/src/server/partie';
 import {
-  genererCircuit, circuitValide, destinationsAvant, casesAtteignables, reculerCircuit, arriveesArriere, cheminCircuit, suivreHistorique,
+  genererCircuit, circuitValide, voisinsCircuit, casesAtteignables, casesADistance, versDepart, cheminCircuit,
   genererPlateauCircuit, casesAuHasardPlateau, melangerSansConflit, conflitsEffets, corrigerConflits, changerObjectif, estCircuit,
   plateauParDefaut, normaliserQuiz, nouveauQuiz, nouvelleQuestion, adapterType, DUREE_UN_PAS, CIRCUIT_MIN,
   type CircuitPlateau, type ReglagePlateau, type Question, type CasePlateau
@@ -17,7 +17,7 @@ function graine(n: number) {
 }
 
 /**
- * anneau 4 × 3 (cases 0 à 9, sens des aiguilles d'une montre) + une traverse : 1 → 10 → 7
+ * anneau 4 × 3 (cases 0 à 9) + une traverse 1 – 10 – 7 ; pas de sens : on va dans toutes les directions
  *   0  1  2  3
  *   9 10     4
  *   8  7  6  5
@@ -60,28 +60,28 @@ describe('circuit : tracé au hasard', () => {
   });
 });
 
-describe('circuit : déplacements', () => {
+describe('circuit : déplacements (pas de sens)', () => {
   const c = petitCircuit();
-  it('en avant : une case d’arrivée par chemin possible', () => {
-    expect(destinationsAvant(c, 0, 2).map((t) => t.arrivee).sort()).toEqual([10, 2].sort());
-    const trois = destinationsAvant(c, 0, 3);
-    expect(trois.map((t) => t.arrivee).sort((a, b) => a - b)).toEqual([3, 7]);
-    expect(trois.find((t) => t.arrivee === 7)!.cases).toEqual([1, 10, 7]);
-    expect(destinationsAvant(c, 8, 3)).toEqual([{ arrivee: 1, cases: [9, 0, 1], tours: 1 }]);   // repasse par le départ
+  it('cases voisines dans les deux sens', () => {
+    expect(voisinsCircuit(c)[1]).toEqual([0, 2, 10]);
+    expect(voisinsCircuit(c)[7]).toEqual([6, 8, 10]);
   });
-  it('en arrière : par le chemin d’où l’on vient, sinon l’anneau ; jamais au-delà du départ', () => {
-    const h = suivreHistorique([], 0, [1, 10, 7]);
-    expect(h).toEqual([0, 1, 10]);
-    expect(reculerCircuit(c, 7, 2, h).cases).toEqual([10, 1]);
-    expect(reculerCircuit(c, 7, 2, []).cases).toEqual([6, 5]);
-    expect(reculerCircuit(c, 2, 5, [0, 1]).arrivee).toBe(0);
-    expect(arriveesArriere(c, 7, 2).sort((a, b) => a - b)).toEqual([1, 5]);
-    expect(suivreHistorique(h, 7, [10, 1])).toEqual([0]);
+  it('dé : toutes les cases à n cases ou moins, dans tous les sens, par le chemin le plus court', () => {
+    expect(casesAtteignables(c, 0, 2).map((t) => t.arrivee)).toEqual([2, 8, 10, 1, 9]);   // les plus lointaines d'abord
+    expect(casesAtteignables(c, 0, 3).find((t) => t.arrivee === 7)!.cases).toEqual([1, 10, 7]);
+    expect(casesAtteignables(c, 0, 5).length).toBe(10);
   });
-  it('chemin le plus court (en avant, ou dans les deux sens pour l’animateur)', () => {
-    expect(cheminCircuit(c, 0, 7).cases).toEqual([1, 10, 7]);
-    expect(cheminCircuit(c, 2, 1).cases.length).toBe(9);       // en avant : tout le tour
-    expect(cheminCircuit(c, 2, 1, true).cases).toEqual([1]);   // à la main : on recule
+  it('bonus : les cases à exactement n cases (à défaut les plus lointaines)', () => {
+    expect(casesADistance(c, 0, 2).map((t) => t.arrivee)).toEqual([2, 8, 10]);
+    expect(casesADistance(c, 0, 50).map((t) => t.arrivee)).toEqual([5]);
+  });
+  it('malus : vers le départ par le chemin le plus court, jamais au-delà', () => {
+    expect(versDepart(c, 7, 2).cases).toEqual([8, 9]);
+    expect(versDepart(c, 2, 5)).toEqual({ arrivee: 0, cases: [1, 0], tours: 0 });
+  });
+  it('chemin le plus court dans tous les sens ; passer par le départ compte un tour', () => {
+    expect(cheminCircuit(c, 2, 1).cases).toEqual([1]);
+    expect(cheminCircuit(c, 2, 9)).toEqual({ arrivee: 9, cases: [1, 0, 9], tours: 1 });
   });
 });
 
@@ -93,7 +93,7 @@ describe('cases bonus / malus : jamais sur une autre case bonus / malus', () => 
     pl.cases[4] = { type: 'malus', effet: -1 };
     expect(conflitsEffets(pl)).toEqual([2]);
     const ci = plateauCircuit({ 0: { type: 'depart' }, 9: { type: 'bonus', effet: 3 }, 10: { type: 'malus', effet: -1 } });
-    expect(conflitsEffets(ci)).toEqual([9]);   // 9 → 0 → 1 → 10 (un des deux chemins)
+    expect(conflitsEffets(ci)).toEqual([9]);   // la case 10 est à 3 cases de la 9 : le joueur pourrait la choisir
     expect(conflitsEffets(ci, corrigerConflits(ci))).toEqual([]);
   });
   it('plateau par défaut, plateaux tirés au hasard et mélanges : aucun conflit', () => {
@@ -171,68 +171,72 @@ function partie(pl: ReglagePlateau, questions: Question[] = [q('Q1'), q('Q2')]) 
 const position = (p: Partie, id: string) => p.pions().find((x) => x.id === id)!.position;
 
 describe('partie en circuit', () => {
-  it('le chemin se sépare : le joueur choisit sa case sur son téléphone, puis un malus le fait reculer par le même chemin', () => {
+  it('dé : le joueur touche sa case parmi toutes celles qu’il peut atteindre, puis un malus le fait reculer vers le départ', () => {
     const { p, a, b } = partie(plateauCircuit({ 7: { type: 'malus', effet: -2 } }));
     expect(p.vueHote().plateau?.circuit).toEqual(petitCircuit());
     expect(p.vueJoueur(a)?.plateau?.circuit).toEqual(petitCircuit());
     p.plateauDe(3);
     vi.advanceTimersByTime(500);
     const ch = p.vueHote().plateau!.choix!;
-    expect(ch).toMatchObject({ type: 'chemin', pion: a, effet: 3 });
-    expect(ch).toMatchObject({ jusqua: true });
-    expect(ch.destinations!.sort((x, y) => x - y)).toEqual([1, 2, 3, 7, 10]);   // toutes les cases à 3 cases ou moins
+    expect(ch).toMatchObject({ type: 'chemin', pion: a, effet: 3, jusqua: true });
+    expect(ch.destinations!.sort((x, y) => x - y)).toEqual([1, 2, 3, 7, 8, 9, 10]);   // à 3 cases ou moins, dans tous les sens
     expect(p.vueJoueur(a)?.plateau?.choix?.moi).toBe(true);
     expect(p.vueJoueur(b)?.plateau?.choix?.moi).toBe(false);
     p.plateauChemin(7, b);              // pas son pion : refusé
-    p.plateauChemin(5, a);              // case impossible : refusé
+    p.plateauChemin(5, a);              // trop loin : refusé
     expect(position(p, a)).toBe(0);
     p.plateauChemin(7, a);
     expect(position(p, a)).toBe(7);
-    expect(p.pions().find((x) => x.id === a)!.trajet?.cases).toEqual([1, 10, 7]);
+    expect(p.pions().find((x) => x.id === a)!.trajet?.cases).toEqual([1, 10, 7]);   // le plus court
     expect(p.vueHote().plateau!.choix).toBeNull();
     vi.advanceTimersByTime(1300 + 3 * DUREE_UN_PAS);   // la case malus s'applique
-    expect(position(p, a)).toBe(1);
-    expect(p.pions().find((x) => x.id === a)!.trajet?.cases).toEqual([10, 1]);
+    expect(position(p, a)).toBe(9);
+    expect(p.pions().find((x) => x.id === a)!.trajet?.cases).toEqual([8, 9]);
     vi.advanceTimersByTime(2400 + 2 * DUREE_UN_PAS);
     expect(p.vueHote().plateau?.actif).toBe(b);
   });
 
-  it('dé : le joueur peut s’arrêter avant (case plus proche), le pion prend le chemin le plus court', () => {
-    const { p, a } = partie(plateauCircuit());
-    p.plateauDe(5);
-    vi.advanceTimersByTime(500);
-    expect(p.vueHote().plateau!.choix!.destinations!.sort((x, y) => x - y)).toEqual([1, 2, 3, 4, 5, 7, 8, 9, 10]);   // la 9 par la traverse ; la 6 est trop loin
-    p.plateauChemin(7, a);
-    expect(p.pions().find((x) => x.id === a)!.trajet?.cases).toEqual([1, 10, 7]);   // 3 cases par la traverse, pas 7 par l'anneau
-    expect(casesAtteignables(petitCircuit(), 0, 2).map((t) => t.arrivee)).toEqual([2, 10, 1]);   // les plus lointaines d'abord
+  it('le joueur lance le dé depuis son téléphone (seulement à son tour, une seule fois)', () => {
+    const { p, a, b } = partie(plateauCircuit());
+    expect(p.vueJoueur(a)?.plateau?.peutLancer).toBe(true);
+    expect(p.vueJoueur(b)?.plateau?.peutLancer).toBe(false);
+    p.joueurDe(b);
+    expect(p.vueHote().plateau!.de.valeur).toBeNull();
+    p.joueurDe(a);
+    const v = p.vueHote().plateau!.de.valeur!;
+    expect(v).toBeGreaterThanOrEqual(1);
+    expect(p.vueJoueur(a)?.plateau?.peutLancer).toBe(false);
+    expect(p.vueJoueur(a)?.plateau?.de.valeur).toBe(v);
+    const lancement = p.vueHote().plateau!.de.lancement;
+    p.joueurDe(a);
+    expect(p.vueHote().plateau!.de.lancement).toBe(lancement);
+    vi.advanceTimersByTime(DUREE_DE);
+    expect(p.vueHote().plateau!.choix?.type).toBe('chemin');
   });
 
-  it('règles auto : tirage au sort si le joueur ne choisit pas ; un seul chemin = pas de question posée', () => {
+  it('règles auto : s’il ne choisit pas, tirage parmi les cases les plus lointaines', () => {
     const { p, a } = partie(plateauCircuit());
     p.plateauDe(2);
     vi.advanceTimersByTime(500);
     expect(p.vueHote().plateau!.choix?.type).toBe('chemin');
     vi.advanceTimersByTime(DUREE_CHOIX);
-    expect([2, 10]).toContain(position(p, a));
+    expect([2, 8, 10]).toContain(position(p, a));
     expect(p.vueHote().plateau!.choix).toBeNull();
-    const { p: p2, a: a2 } = partie(plateauCircuit());
-    p2.plateauDeplacer(a2, 8);
-    p2.plateauDe(1);
-    vi.advanceTimersByTime(500);
-    expect(p2.vueHote().plateau!.choix).toBeNull();
-    expect(position(p2, a2)).toBe(9);
   });
 
-  it('sans règles auto : l’animateur avance un pion en suivant les flèches et choisit la case à sa place', () => {
+  it('sans règles auto : l’animateur déplace un pion (cases au choix, recul vers le départ) et choisit à sa place', () => {
     const pl = plateauCircuit();
     pl.auto = false;
     const { p, a } = partie(pl);
     p.plateauAvancer(a, 3);
+    expect(p.vueHote().plateau!.choix?.destinations?.sort((x, y) => x - y)).toEqual([3, 7]);   // exactement 3 cases
     expect(p.vueHote().plateau!.choix?.fin).toBeNull();     // pas de tirage au sort
     p.plateauChemin(3);
     expect(position(p, a)).toBe(3);
     p.plateauAvancer(a, -2);
     expect(position(p, a)).toBe(1);
+    p.plateauAvancer(a, 2, true);                             // valeur du dé : 2 cases ou moins
+    expect(p.vueHote().plateau!.choix?.destinations?.sort((x, y) => x - y)).toEqual([0, 2, 3, 7, 9, 10]);
   });
 
   it('pas d’arrivée : il faut atteindre les points ; repasser par le départ compte un tour (et peut mélanger les cases)', () => {

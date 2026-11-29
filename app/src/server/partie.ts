@@ -12,8 +12,8 @@ import {
   normaliserTexte, nettoyerPseudo, pseudoInjurieux, COULEURS_PIONS, MOTS_INTERDITS_DEFAUT, PLAYLISTS, DUREES_AUTO,
   deplacement, cheminVers, estFormePion, DUREE_UN_PAS, type FormePion, type ReponseBlindTest, type EtatBlindTestHote, type LigneBuzz,
   aDesChoix, aDeviner, evaluerLibre, pointsBuzzer, casesAtteignables,
-  type CircuitPlateau, type Trajet, estCircuit, changerObjectif, destinationsAvant, reculerCircuit, cheminCircuit, suivreHistorique,
-  precedentesCircuit, melangerSansConflit } from '@kapout/shared';
+  type CircuitPlateau, type Trajet, estCircuit, changerObjectif, casesADistance, versDepart, cheminCircuit, voisinsCircuit,
+  melangerSansConflit } from '@kapout/shared';
 import { FileBuzz, type Buzz } from './buzzer';
 
 export const DUREE_ANNONCE = 5000;
@@ -49,7 +49,9 @@ export interface DepsPartie {
   filtreActif?: () => boolean;
 }
 
-const DUREE_DE = 1600, DUREE_DE_MANUEL = 500, DUREE_PAS = 1300, DUREE_EFFET = 2400;  // règles automatiques du plateau (ms)
+/** le dé 3D est secoué puis roule avant que le pion bouge */
+export const DUREE_DE = 3600;
+const DUREE_DE_MANUEL = 500, DUREE_PAS = 1300, DUREE_EFFET = 2400;  // règles automatiques du plateau (ms)
 /** case cible / VS : temps laissé au joueur pour choisir (règles automatiques) avant un tirage au sort */
 export const DUREE_CHOIX = 25000;
 export const OPTIONS_DEFAUT: OptionsPartie = { questionsAleatoires: false, reponsesAleatoires: true, enchainementAuto: true, dureeAuto: 10, musique: true, playlist: 'melange' };
@@ -121,7 +123,6 @@ export class Partie {
   private toursMax = 0;
   private melange: EtatPlateau['melange'] = null;
   /** circuit (objectif « points ») : cases occupées avant (pour reculer par le même chemin), déplacement qui attend le choix d'une case */
-  private historiques = new Map<string, number[]>();
   private attenteChemin: { pion: string; options: Trajet[]; n: number; type: TypeDeplacement; suite: (pas: number) => void } | null = null;
 
   /* blind test */
@@ -145,11 +146,12 @@ export class Partie {
     // quiz « premier à N points » enregistré avant les circuits : un circuit est tiré pour la partie (le fichier ne change pas)
     if (this.estPlateau && quiz.plateau!.objectif.type === 'points' && !estCircuit(quiz.plateau)) quiz.plateau = changerObjectif(quiz.plateau!, 'points', { blindTest: this.questions.some((x) => x.type === 'blindtest') });
     this.circuit = this.estPlateau && estCircuit(quiz.plateau) ? quiz.plateau!.circuit! : null;
-    this.precCircuit = this.circuit ? precedentesCircuit(this.circuit) : null;
+    this.voisins = this.circuit ? voisinsCircuit(this.circuit) : null;
   }
   /** objectif « points » : tracé du circuit (null = chemin en serpentin) */
   readonly circuit: CircuitPlateau | null;
-  private readonly precCircuit: number[][] | null;
+  /** circuit : cases voisines (pas de sens, on va dans toutes les directions) */
+  private readonly voisins: number[][] | null;
 
   get estPlateau() { return this.quiz.mode === 'plateau' && !!this.quiz.plateau; }
   private get enQuestion() { return ['annonce', 'video', 'reponses', 'resultats'].includes(this.phase); }
@@ -787,7 +789,6 @@ export class Partie {
 
   /** déplace un pion le long du chemin (case par case) ; renvoie le nombre de cases parcourues */
   private bouger(pion: string, d: { cases: number[]; arrivee: number; tours: number }): number {
-    if (this.circuit && d.cases.length) this.historiques.set(pion, suivreHistorique(this.historiques.get(pion) || [], this.positions.get(pion) || 0, d.cases));
     this.positions.set(pion, d.arrivee);
     if (d.tours) this.toursFaits.set(pion, (this.toursFaits.get(pion) || 0) + d.tours);
     if (d.cases.length) this.trajets.set(pion, { id: ++this.numTrajet, cases: d.cases });
@@ -843,6 +844,18 @@ export class Partie {
     this.changement();
   }
 
+  /** le pion peut-il lancer le dé depuis le téléphone ? (son tour, rien en attente, pas encore lancé) */
+  private peutLancer(pion: string | null | undefined): boolean {
+    const pl = this.quiz.plateau;
+    return !!pion && this.phase === 'plateau' && !!pl?.de.actif && pion === this.actif && this.de.valeur == null
+      && !this.choixPlateau && !this.gagnant && !(pl.auto && this.minuteur);
+  }
+  /** bouton « Lancer le dé » du téléphone (un joueur du pion dont c'est le tour) */
+  joueurDe(joueurId: string): void {
+    const j = this.joueurs.get(joueurId);
+    if (j && this.peutLancer(this.pionDe(j))) this.plateauDe();
+  }
+
   /** jet de dé ; valeur = résultat d'un dé physique tapé par l'animateur (remplace le jet) */
   plateauDe(valeur?: number): number | null {
     if (this.phase !== 'plateau' || !this.quiz.plateau!.de.actif) return null;
@@ -864,14 +877,15 @@ export class Partie {
   }
 
   /**
-   * trajets possibles pour un déplacement de n cases (plusieurs = le joueur choisit). Circuit : avec le dé, toutes les cases
-   * à n cases ou moins (chemin le plus court) ; les autres déplacements font exactement n cases (un trajet par embranchement).
+   * trajets possibles pour un déplacement de n cases (plusieurs = le joueur choisit). Circuit (pas de sens) : avec le dé,
+   * toutes les cases à n cases ou moins ; bonus / Cases + : les cases à exactement n cases ; recul : vers le départ.
+   * Toujours par le chemin le plus court.
    */
   private trajetsPossibles(pion: string, n: number, type?: TypeDeplacement): Trajet[] {
     const pl = this.quiz.plateau!;
     const pos = this.positions.get(pion) || 0;
-    if (this.circuit && type === 'de' && n > 0) { const t = casesAtteignables(this.circuit, pos, n); if (t.length) return t; }
-    if (this.circuit) return n >= 0 ? destinationsAvant(this.circuit, pos, n) : [reculerCircuit(this.circuit, pos, -n, this.historiques.get(pion), this.precCircuit!)];
+    if (this.circuit && type === 'de' && n > 0) { const t = casesAtteignables(this.circuit, pos, n, this.voisins!); if (t.length) return t; }
+    if (this.circuit) return n >= 0 ? casesADistance(this.circuit, pos, n, this.voisins!) : [versDepart(this.circuit, pos, -n, this.voisins!)];
     return [deplacement(pos, n, pl.cases.length, { exacte: pl.objectif.arriveeExacte, boucle: this.boucle })];
   }
 
@@ -919,13 +933,16 @@ export class Partie {
     this.appliquerDeplacement(a.pion, t, a.n, a.type, a.suite);
   }
 
-  /** circuit, sans règles automatiques : l'animateur fait avancer (ou reculer) un pion de n cases en suivant les flèches */
-  plateauAvancer(pion: string, n: number) {
+  /**
+   * circuit, sans règles automatiques : l'animateur déplace un pion de n cases (n < 0 : vers le départ) ; de = valeur du dé
+   * (le joueur peut s'arrêter avant). Le pion qui bouge choisit sa case s'il y en a plusieurs.
+   */
+  plateauAvancer(pion: string, n: number, de = false) {
     if (!this.estPlateau || this.phase !== 'plateau' || !Number.isInteger(n) || !n || Math.abs(n) > 99) return;
     if (!this.pions().some((p) => p.id === pion)) return;
     this.arreterMinuteur();
     this.choixPlateau = null;
-    this.deplacerAuto(pion, n, 'manuel');
+    this.deplacerAuto(pion, n, de && n > 0 ? 'de' : 'manuel');
   }
 
   /** règles automatiques : la case d'arrivée décide de la suite */
@@ -997,7 +1014,7 @@ export class Partie {
     if (this.phase === 'plateau') { this.arreterMinuteur(); this.choixPlateau = null; }  // l'animateur reprend la main
     if (!Number.isFinite(position)) return;
     const depart = this.positions.get(pion) || 0;
-    this.bouger(pion, this.circuit ? cheminCircuit(this.circuit, depart, position, true) : cheminVers(depart, position, n));
+    this.bouger(pion, this.circuit ? cheminCircuit(this.circuit, depart, position, this.voisins!) : cheminVers(depart, position, n));
     this.verifierVictoire();
     this.changement();
   }
@@ -1013,7 +1030,7 @@ export class Partie {
     this.choixPlateau = null;
     if (this.phase === 'plateau') this.actif = pion;
     const depart = this.positions.get(pion) || 0;
-    const pas = this.bouger(pion, this.circuit ? cheminCircuit(this.circuit, depart, position) : cheminVers(depart, position, this.quiz.plateau!.cases.length, this.boucle));
+    const pas = this.bouger(pion, this.circuit ? cheminCircuit(this.circuit, depart, position, this.voisins!) : cheminVers(depart, position, this.quiz.plateau!.cases.length, this.boucle));
     this.verifierVictoire();
     if (this.phase === 'plateau' && this.quiz.plateau!.auto && pas && !this.gagnant) {
       this.de.valeur = this.de.valeur ?? pas;   // compte comme le déplacement du tour
@@ -1357,6 +1374,8 @@ export class Partie {
         difficulte: ['annonce', 'video', 'reponses', 'resultats'].includes(this.phase) ? this.difficulteEnCours : null,
         colonnes: this.quiz.plateau!.colonnes, circuit: this.circuit, cases: this.casesVue(), pions, monPion: monPion || null, actifId: this.actif,
         boucle: this.boucle, forme: j.forme, melange: this.melange?.id, dernierTour: this.dernierTour,
+        de: { actif: this.quiz.plateau!.de.actif, faces: this.quiz.plateau!.de.faces, valeur: this.de.valeur, lancement: this.de.lancement, manuel: this.de.manuel },
+        peutLancer: this.peutLancer(monPion),
         choix: this.choixPlateau ? { ...this.choixPlateau, moi: !!monPion && monPion === this.choixPlateau.pion, nomPion: pions.find((x) => x.id === this.choixPlateau!.pion)?.nom || '' } : null,
         duel: this.enQuestion && this.modeQuestion === 'vs' && this.actif && this.adversaire ? { a: this.actif, b: this.adversaire } : null
       };

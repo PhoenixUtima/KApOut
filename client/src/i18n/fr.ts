@@ -158,10 +158,14 @@ export const fr = {
     finTour: 'Fin du tour : on repart du départ', dernierTour: 'Dernier tour !',
     melangeCases: 'Les cases changent de place !', melangeTour: (n: number) => `Un pion a bouclé ${n} tour${n > 1 ? 's' : ''}`,
     melangeDepart: 'Un pion est repassé par le départ',
-    // circuit (objectif « points ») : le chemin se sépare
+    // circuit (objectif « points ») : le joueur choisit sa case
     choixChemin: (nom: string, n: number, jusqua?: boolean) => n > 0 ? `${nom} choisit sa case (${jusqua ? 'jusqu’à ' : ''}${n} case${n > 1 ? 's' : ''})` : `${nom} choisit sa case`,
     choisirCase: 'Clique sur une case qui clignote, ou :',
-    aToiChemin: (n: number, jusqua?: boolean) => jusqua ? `Dé : ${n}. Choisis ta case (jusqu’à ${n} case${n > 1 ? 's' : ''})` : `Le chemin se sépare : où vas-tu (${n} case${n > 1 ? 's' : ''}) ?`,
+    aToiChemin: (n: number, jusqua?: boolean) => jusqua ? `Dé : ${n}. Touche la case où tu veux aller (jusqu’à ${n} case${n > 1 ? 's' : ''})` : `Touche la case où tu veux aller (${n} case${n > 1 ? 's' : ''})`,
+    touchePion: 'Touche la case du pion que tu vises (elle clignote)',
+    plusieursIci: 'Plusieurs pions sur cette case : lequel ?',
+    lancerMonDe: 'Lancer le dé',
+    deLance: (n: number) => `Dé : ${n}`,
     destination: (num: number, type: string) => `Case ${num} · ${type}`,
     passagesDepart: (n: number) => `${n} passage${n > 1 ? 's' : ''} au départ`
   },
@@ -239,7 +243,7 @@ export const fr = {
     melangerCases: 'Mélanger les cases chaque fois qu’un pion est le premier à boucler un tour (départ et fin de tour restent en place)',
     melangerCasesCircuit: 'Mélanger les cases chaque fois qu’un pion est le premier à repasser par le départ (le départ reste en place)',
     // circuit (objectif « points »)
-    circuit: 'Circuit', circuitAide: 'Pas d’arrivée : on tourne sur l’anneau et on coupe par les traverses en suivant les flèches. Quand le chemin se sépare, le joueur choisit sa case sur son téléphone.',
+    circuit: 'Circuit', circuitAide: 'Pas d’arrivée et pas de sens : au lancer de dé, toutes les cases atteignables s’allument et le joueur touche celle où il veut aller sur son téléphone (le pion prend le chemin le plus court). Bonus : le joueur choisit une case à la bonne distance ; malus : le pion recule vers le départ.',
     circuitCases: (n: number) => `Nombre de cases (environ) : ${n}`, traverses: (n: number) => `Traverses (embranchements) : ${n}`,
     nouveauTrace: 'Nouveau tracé (garde mes cases)', toutHasard: 'Nouveau tracé + cases au hasard',
     casesHasard: 'Cases au hasard', casesHasardAide: 'Tire de nouvelles cases (types, difficultés, bonus / malus) sur le même tracé.',

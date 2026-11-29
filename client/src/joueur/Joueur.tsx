@@ -1,6 +1,6 @@
 // KApOut — interface joueur (navigateur du téléphone, rien à installer).
 // Le téléphone n'affiche que les blocs couleur + forme ; la question reste sur l'écran projeté.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { FORMES_PION, type VueJoueur, type Equipe, type FormePion, type ReponseJoueur } from '@kapout/shared';
 import { socketJoueur } from '../lib/socket';
@@ -11,7 +11,10 @@ import { IconeForme, bloc, Coche, Croix } from '../composants/Formes';
 import { debloquerSon, correct as sonCorrect, incorrect as sonIncorrect } from '../lib/sons';
 import { SaisieTexte, SaisieCurseur, SaisiePuzzle, SaisieBlindTest, BoutonBuzz } from './Saisies';
 import { Icone } from '../composants/Icone';
-import { Plateau } from '../composants/Plateau';
+import { Plateau, geometriePlateau } from '../composants/Plateau';
+
+// dé 3D (three.js) : chargé à part, seulement pour le plateau
+const De3D = lazy(() => import('../composants/De3D'));
 import { Pion } from '../composants/Pion';
 
 const CLE_SESSION = 'kapout.session';
@@ -397,43 +400,39 @@ function BandeauDuel({ vue }: { vue: VueJoueur }) {
   return adv ? <p className="shrink-0 bg-[#ef7a1a] px-3 py-1.5 text-center text-sm font-black text-white">{T.plateau.tonDuel(adv.nom)}</p> : null;
 }
 
-/** case cible / VS : le joueur dont c'est le tour choisit le pion visé (les autres voient qu'il choisit) */
-function ChoixCible({ vue }: { vue: VueJoueur }) {
+/**
+ * choix en attente (case où aller, pion visé, adversaire du duel) : le joueur concerné touche directement le plateau ;
+ * plusieurs pions visés sur la case touchée = il choisit lequel ici. Les autres voient qu'il choisit.
+ */
+function ChoixCible({ vue, caseTouchee, annuler }: { vue: VueJoueur; caseTouchee: number | null; annuler: () => void }) {
   const socket = useMemo(() => socketJoueur(), []);
   const p = vue.plateau!;
   const ch = p.choix!;
   const restant = useRestant(ch.fin);
   if (!ch.moi) return <p className="mt-3 bg-black/25 px-4 py-2 font-black">{T.plateau.attenteChoix(ch.nomPion)}</p>;
-  if (ch.type === 'chemin') {
-    // circuit : le chemin se sépare, le joueur choisit sa case (ici ou en touchant une case qui clignote sur le plateau)
-    return (
-      <motion.div initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="mt-4 w-full max-w-sm bg-[#d89e00] p-3">
-        <p className="text-xl font-black texte-ombre">{T.plateau.aToiChemin(ch.effet || 0, ch.jusqua)}</p>
-        {restant != null && <p className="text-sm font-bold opacity-90">{T.plateau.tirage(Math.ceil(restant / 1000))}</p>}
-        <div className={`mt-3 gap-2 ${(ch.destinations?.length || 0) > 4 ? 'grid grid-cols-2' : 'flex flex-col'}`}>
-          {(ch.destinations || []).map((d) => (
-            <button key={d} type="button" onClick={() => socket.emit('joueur:plateauChemin', d)}
-              className="bg-white px-3 py-2.5 text-left font-black text-[#2a0a5c] shadow-[0_4px_0_rgba(0,0,0,.3)] active:translate-y-[2px]">
-              {T.plateau.destination(d + 1, T.plateauEditeur.types[p.cases[d]?.type] || '')}
-            </button>
-          ))}
-        </div>
-      </motion.div>
-    );
-  }
+  const ici = caseTouchee != null && ch.type !== 'chemin' ? p.pions.filter((x) => ch.cibles.includes(x.id) && x.position === caseTouchee) : [];
+  const couleur = ch.type === 'chemin' ? '#d89e00' : ch.type === 'vs' ? '#ef7a1a' : '#8e3fd6';
   return (
-    <motion.div initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="mt-4 w-full max-w-sm p-3" style={{ background: ch.type === 'vs' ? '#ef7a1a' : '#8e3fd6' }}>
-      <p className="text-xl font-black texte-ombre">{ch.type === 'vs' ? T.plateau.aToiVs : T.plateau.aToiCible(ch.effet || 0)}</p>
+    <motion.div initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="mb-2 w-full max-w-xl p-3" style={{ background: couleur }}>
+      <p className="text-xl font-black leading-tight texte-ombre">
+        {ch.type === 'chemin' ? T.plateau.aToiChemin(ch.effet || 0, ch.jusqua) : ch.type === 'vs' ? T.plateau.aToiVs : T.plateau.aToiCible(ch.effet || 0)}
+      </p>
+      {ch.type !== 'chemin' && <p className="text-sm font-bold opacity-90">{T.plateau.touchePion}</p>}
       {restant != null && <p className="text-sm font-bold opacity-90">{T.plateau.tirage(Math.ceil(restant / 1000))}</p>}
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        {p.pions.filter((x) => ch.cibles.includes(x.id)).map((x) => (
-          <button key={x.id} type="button" onClick={() => socket.emit('joueur:plateauCible', x.id)}
-            className="flex items-center gap-2 bg-white px-2 py-2 text-left text-sm font-black text-[#2a0a5c] shadow-[0_4px_0_rgba(0,0,0,.3)] active:translate-y-[2px]">
-            <Pion couleur={x.couleur} forme={x.forme} className="h-7 w-auto shrink-0" />
-            <span className="truncate">{x.nom}{x.id === p.monPion ? ` (${T.plateau.toi})` : ''}</span>
-          </button>
-        ))}
-      </div>
+      {ici.length > 1 && (
+        <div className="mt-3">
+          <p className="mb-2 text-sm font-black">{T.plateau.plusieursIci}</p>
+          <div className="grid grid-cols-2 gap-2">
+            {ici.map((x) => (
+              <button key={x.id} type="button" onClick={() => { socket.emit('joueur:plateauCible', x.id); annuler(); }}
+                className="flex items-center gap-2 bg-white px-2 py-2 text-left text-sm font-black text-[#2a0a5c] shadow-[0_4px_0_rgba(0,0,0,.3)] active:translate-y-[2px]">
+                <Pion couleur={x.couleur} forme={x.forme} className="h-7 w-auto shrink-0" />
+                <span className="truncate">{x.nom}{x.id === p.monPion ? ` (${T.plateau.toi})` : ''}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </motion.div>
   );
 }
@@ -441,25 +440,53 @@ function ChoixCible({ vue }: { vue: VueJoueur }) {
 function EcranPlateau({ vue }: { vue: VueJoueur }) {
   const socket = useMemo(() => socketJoueur(), []);
   const p = vue.plateau;
-  const chemin = p?.choix?.type === 'chemin' ? p.choix : null;
+  const ch = p?.choix?.moi ? p.choix : null;
   const r = vue.resultat;
   const [choix, setChoix] = useState(false);
+  const [caseTouchee, setCaseTouchee] = useState<number | null>(null);
+  useEffect(() => setCaseTouchee(null), [ch?.type, ch?.pion, ch?.fin]);
+  const geo = useMemo(() => (p ? geometriePlateau(p.cases.length, p.colonnes, p.circuit) : null), [p?.cases.length, p?.colonnes, p?.circuit]); // eslint-disable-line
+  // cases à toucher : celles où aller, ou celles des pions visables
+  const proposees = !ch ? null : ch.type === 'chemin' ? ch.destinations || [] : [...new Set(p!.pions.filter((x) => ch.cibles.includes(x.id)).map((x) => x.position))];
+  const toucher = (i: number) => {
+    if (!ch || !proposees?.includes(i)) return;
+    if (ch.type === 'chemin') return socket.emit('joueur:plateauChemin', i);
+    const ici = p!.pions.filter((x) => ch.cibles.includes(x.id) && x.position === i);
+    if (ici.length === 1) socket.emit('joueur:plateauCible', ici[0].id);
+    else setCaseTouchee(i);
+  };
+  const [lance, setLance] = useState(false);
+  useEffect(() => { if (!p?.peutLancer) setLance(false); }, [p?.peutLancer]);
   return (
     <div className="defile flex flex-1 flex-col items-center overflow-auto px-3 py-4 text-center">
       {p?.gagnant && <p className="mb-4 bg-[#ffcc1f] px-4 py-2 text-2xl font-black text-[#2a0a5c]">{T.plateau.gagnant(p.gagnant)}</p>}
-      {p?.choix && <ChoixCible vue={vue} />}
-      {p?.actif ? (
+      {p?.choix && <ChoixCible vue={vue} caseTouchee={caseTouchee} annuler={() => setCaseTouchee(null)} />}
+      {!ch && (p?.actif ? (
         <motion.p initial={{ scale: 0.5 }} animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.6 }} className="text-4xl font-black texte-ombre">{T.joueur.tonTour}</motion.p>
       ) : (
         <p className="text-2xl font-black">{T.joueur.pasTonTour(p?.nomActif)}</p>
+      ))}
+      {p?.peutLancer && (
+        <motion.button type="button" disabled={lance} initial={{ scale: 0.6 }} animate={{ scale: [1, 1.05, 1] }} transition={{ repeat: Infinity, duration: 1.2 }}
+          onClick={() => { debloquerSon(); setLance(true); socket.emit('joueur:plateauDe'); }}
+          className="mt-3 flex items-center gap-3 bg-[#2f9e12] px-8 py-4 text-2xl font-black text-white shadow-[0_6px_0_#1b6508] active:translate-y-[3px] disabled:opacity-60">
+          <svg viewBox="0 0 24 24" className="h-8 w-8" fill="currentColor"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm-4.5 5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z" /></svg>
+          {T.plateau.lancerMonDe}
+        </motion.button>
       )}
-      {p && (
+      {p && geo && (
         <>
-          <p className="mt-2 font-black opacity-90">{T.joueur.caseActuelle(p.position + 1, p.nbCases)}</p>
-          {/* le plateau en petit : où en est tout le monde (son pion est repéré par une flèche) */}
-          <div className="plateau-socle mt-3 w-full max-w-md p-1.5">
+          {!ch && <p className="mt-2 font-black opacity-90">{T.joueur.caseActuelle(p.position + 1, p.nbCases)}</p>}
+          {/* le plateau : où en est tout le monde (son pion est repéré par une flèche) ; on y touche la case choisie */}
+          <div className={'plateau-socle mt-2 w-full p-1.5 ' + (ch ? 'max-w-xl' : 'max-w-md')}>
             <Plateau colonnes={p.colonnes} circuit={p.circuit} cases={p.cases} pions={p.pions} actif={p.actifId} moi={p.monPion} boucle={p.boucle} dernierTour={p.dernierTour} melange={p.melange}
-              proposees={chemin?.destinations} onCase={chemin?.moi ? (i) => { if (chemin.destinations?.includes(i)) socket.emit('joueur:plateauChemin', i); } : undefined} />
+              proposees={proposees} onCase={ch ? toucher : undefined} suivre zoom={2.5}>
+              {p.de.actif && (
+                <Suspense fallback={null}>
+                  <De3D largeur={geo.largeur} hauteur={geo.hauteur} lancement={p.de.lancement} valeur={p.de.valeur} faces={p.de.faces} manuel={p.de.manuel} son={p.actif} taille={1} />
+                </Suspense>
+              )}
+            </Plateau>
           </div>
         </>
       )}

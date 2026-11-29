@@ -246,6 +246,23 @@ export function roulement(duree = 2) {
   for (let x = 0; x < duree; x += 0.045) bruit(a.c, a.m, t + x, 0.06, 0.05 + (x / duree) * 0.25, 900, 'bandpass');
 }
 
+/** dé secoué dans la main : petits cliquetis irréguliers */
+export function secouerDe(duree = 0.9) {
+  const a = audio(); if (!a) return;
+  const t = a.c.currentTime;
+  for (let x = 0; x < duree; x += 0.035 + Math.random() * 0.05) bruit(a.c, a.m, t + x, 0.025, 0.06 + Math.random() * 0.08, 2200 + Math.random() * 1800, 'bandpass');
+}
+/** le dé tape le plateau en bois (force 0 à 1) */
+export function chocDe(force = 0.5) {
+  const a = audio(); if (!a) return;
+  const t = a.c.currentTime, f = Math.max(0.05, Math.min(1, force));
+  bruit(a.c, a.m, t, 0.05 + f * 0.04, 0.08 + f * 0.3, 1300 + Math.random() * 900, 'bandpass');
+  const o = a.c.createOscillator(); const g = a.c.createGain();
+  o.frequency.setValueAtTime(220 + Math.random() * 60, t); o.frequency.exponentialRampToValueAtTime(90, t + 0.08);
+  g.gain.setValueAtTime(0.12 * f, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+  o.connect(g); g.connect(a.m); o.start(t); o.stop(t + 0.12);
+}
+
 export function fanfare() {
   const a = audio(); if (!a) return;
   const t = a.c.currentTime;

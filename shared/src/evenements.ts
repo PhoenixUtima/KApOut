@@ -215,6 +215,9 @@ export interface VueJoueur {
     boucle: boolean; forme: FormePion; melange?: number; dernierTour?: boolean;
     /** choix en attente : moi = c'est à ce joueur de choisir */
     choix?: (ChoixPlateau & { moi: boolean; nomPion: string }) | null;
+    /** dé (animé sur le plateau du téléphone aussi) ; peutLancer = bouton « Lancer le dé » pour ce joueur */
+    de: { actif: boolean; faces: number; valeur: number | null; lancement: number; manuel: boolean };
+    peutLancer: boolean;
     /** duel en cours : les deux pions */
     duel?: { a: string; b: string } | null;
   } | null;
@@ -246,6 +249,7 @@ export interface ClientVersServeur {
   'joueur:plateauCible': (pionId: string) => void;
   /** circuit : case choisie quand le chemin se sépare */
   'joueur:plateauChemin': (position: number) => void;
+  'joueur:plateauDe': () => void;
   /** blind test, mode buzzer : un seul buzz par carte */
   'joueur:buzz': (p: { index: number }, ack: Ack<{ rang: number }>) => void;
   /* animateur (clé de l'appli obligatoire à la connexion) */
@@ -280,7 +284,8 @@ export interface ClientVersServeur {
   'hote:plateauCible': (pionId: string) => void;
   'hote:plateauChemin': (position: number) => void;
   /** circuit, sans règles automatiques : avancer (ou reculer) un pion de n cases en suivant les flèches */
-  'hote:plateauAvancer': (p: { pionId: string; cases: number }) => void;
+  /** circuit : de = déplacement du dé (n'importe quelle case à « cases » ou moins) */
+  'hote:plateauAvancer': (p: { pionId: string; cases: number; de?: boolean }) => void;
 }
 
 export interface DonneesSocket { role?: 'hote' | 'joueur'; pin?: string; joueurId?: string }

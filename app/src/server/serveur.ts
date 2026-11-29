@@ -372,6 +372,11 @@ export function creerServeur(ctx: Contexte) {
       if (p && socket.data.role === 'joueur' && socket.data.joueurId) p.plateauChemin(Number(position), socket.data.joueurId);
     });
 
+    socket.on('joueur:plateauDe', () => {
+      const p = partieDuSocket();
+      if (p && socket.data.role === 'joueur' && socket.data.joueurId) p.joueurDe(socket.data.joueurId);
+    });
+
     socket.on('joueur:quitter', () => {
       const p = partieDuSocket();
       if (p && socket.data.joueurId) { socket.leave(salleJoueur(p.pin, socket.data.joueurId)); p.quitter(socket.data.joueurId); }
@@ -461,7 +466,7 @@ export function creerServeur(ctx: Contexte) {
     socket.on('hote:plateauQuestion', (d) => partieDuSocket()?.poserQuestionPlateau({ questionId: typeof d?.questionId === 'string' ? d.questionId : null }));
     socket.on('hote:plateauCible', (id) => partieDuSocket()?.plateauCible(String(id)));
     socket.on('hote:plateauChemin', (position) => partieDuSocket()?.plateauChemin(Number(position)));
-    socket.on('hote:plateauAvancer', (d) => partieDuSocket()?.plateauAvancer(String(d?.pionId), Math.round(Number(d?.cases))));
+    socket.on('hote:plateauAvancer', (d) => partieDuSocket()?.plateauAvancer(String(d?.pionId), Math.round(Number(d?.cases)), d?.de === true));
   });
 
   function fermerPartie(p: Partie) {

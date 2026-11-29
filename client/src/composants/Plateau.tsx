@@ -1,9 +1,10 @@
 // Dessin du plateau (écran animateur, éditeur, téléphone) : chemin de cases en serpentin, ou circuit (objectif « points » :
-// anneau + traverses, flèches de sens entre les cases) + pions.
-// Les pions avancent case par case (trajet envoyé par le serveur), les flèches bonus / malus suivent le chemin.
-import { useEffect, useMemo, useRef, useState } from 'react';
+// anneau + traverses, sans sens) + pions.
+// Les pions avancent case par case (trajet envoyé par le serveur) ; option `suivre` : la caméra zoome sur le pion qui bouge.
+// Les flèches bonus / malus suivent le chemin (en circuit : le malus montre le chemin vers le départ).
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import { positionCase, DUREE_UN_PAS, estCaseQuestion, precedentesCircuit, type TypeCase, type Difficulte, type FormePion, type CircuitPlateau } from '@kapout/shared';
+import { positionCase, DUREE_UN_PAS, estCaseQuestion, precedentesCircuit, voisinsCircuit, versDepart, type TypeCase, type Difficulte, type FormePion, type CircuitPlateau } from '@kapout/shared';
 import { Pion } from './Pion';
 import { T } from '../i18n';
 
@@ -64,8 +65,9 @@ function IconeCase({ type, aQuestion, angle = 0, classe }: { type: TypeCase; aQu
 }
 
 const angle = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
-/** sens de la flèche d'une case bonus (vers la case suivante) ou malus (vers la précédente) */
-function angleFleche(type: TypeCase, i: number, pos: { x: number; y: number }[], suiv: number[][], prec: number[][]): number {
+/** sens de la flèche d'une case bonus (vers la case suivante) ou malus (vers la précédente) ; circuit : bonus vers le haut, malus vers le départ */
+function angleFleche(type: TypeCase, i: number, pos: { x: number; y: number }[], suiv: number[][], prec: number[][], versDep?: (number | null)[]): number {
+  if (versDep) return type === 'bonus' ? -90 : versDep[i] != null ? angle(pos[i], pos[versDep[i]!]) : 180;
   const s = suiv[i]?.[0], p = prec[i]?.[0];
   if (type === 'bonus') return s != null ? angle(pos[i], pos[s]) : p != null ? angle(pos[p], pos[i]) : 0;
   return p != null ? angle(pos[i], pos[p]) : s != null ? angle(pos[s], pos[i]) : 180;
@@ -84,10 +86,11 @@ export function geometriePlateau(nb: number, colonnes: number, circuit?: Circuit
 }
 
 /** position affichée de chaque pion : suit le trajet case par case quand un nouveau déplacement arrive */
-function usePositionsAnimees(pions: PionDessin[]) {
+function usePositionsAnimees(pions: PionDessin[]): { position: (p: PionDessin) => number; enMouvement: string | null } {
   const [affiche, setAffiche] = useState<Record<string, number>>({});
   const vus = useRef<Record<string, number>>({});
   const minuteurs = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const dernier = useRef<string | null>(null);
   useEffect(() => {
     for (const p of pions) {
       const t = p.trajet;
@@ -95,6 +98,7 @@ function usePositionsAnimees(pions: PionDessin[]) {
       if (!t || t.id === vus.current[p.id] || !t.cases.length) continue;
       vus.current[p.id] = t.id;
       clearTimeout(minuteurs.current[p.id]);
+      dernier.current = p.id;
       const pas = (k: number) => {
         if (k >= t.cases.length) { setAffiche((a) => { const b = { ...a }; delete b[p.id]; return b; }); return; }
         setAffiche((a) => ({ ...a, [p.id]: t.cases[k] }));
@@ -104,7 +108,19 @@ function usePositionsAnimees(pions: PionDessin[]) {
     }
   }, [pions]);
   useEffect(() => () => Object.values(minuteurs.current).forEach(clearTimeout), []);
-  return (p: PionDessin) => affiche[p.id] ?? p.position;
+  const bouge = Object.keys(affiche);
+  return { position: (p: PionDessin) => affiche[p.id] ?? p.position, enMouvement: bouge.length ? (bouge.includes(dernier.current || '') ? dernier.current : bouge[0]) : null };
+}
+
+/** caméra qui suit le pion en mouvement (zoom), puis revient sur tout le plateau un peu après son arrivée */
+function useCamera(caseSuivie: { x: number; y: number } | null) {
+  const [garde, setGarde] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (caseSuivie) { setGarde(caseSuivie); return; }
+    const t = setTimeout(() => setGarde(null), 700);
+    return () => clearTimeout(t);
+  }, [caseSuivie?.x, caseSuivie?.y]); // eslint-disable-line
+  return garde;
 }
 
 interface Props {
@@ -128,33 +144,45 @@ interface Props {
   dernierTour?: boolean;
   /** change quand les cases changent de place : elles se retournent */
   melange?: number;
+  /** la caméra zoome sur le pion qui se déplace (zoom = grossissement) */
+  suivre?: boolean;
+  zoom?: number;
+  /** posé sur le plateau, zoomé avec lui (le dé 3D) */
+  children?: ReactNode;
   className?: string;
 }
 
-export function Plateau({ colonnes, circuit, proposees, cases, pions = [], actif, moi, selection, onCase, onCaseDouble, onPion, boucle, dernierTour, melange, className = '' }: Props) {
+export function Plateau({ colonnes, circuit, proposees, cases, pions = [], actif, moi, selection, onCase, onCaseDouble, onPion, boucle, dernierTour, melange, suivre, zoom = 2.2, children, className = '' }: Props) {
   const g = useMemo(() => geometriePlateau(cases.length, colonnes, circuit), [cases.length, colonnes, circuit]);
   const enCircuit = !!circuit && circuit.positions.length === cases.length;
+  // circuit : pour chaque case, la case voisine vers le départ (flèche des malus)
+  const versDep = useMemo(() => {
+    if (!enCircuit) return undefined;
+    const v = voisinsCircuit(circuit!);
+    return cases.map((_, i) => versDepart(circuit!, i, 1, v).cases[0] ?? null);
+  }, [enCircuit, circuit, cases.length]); // eslint-disable-line
   const colonnesG = g.largeur, lignes = g.hauteur, pos = g.pos;
-  const positionDe = usePositionsAnimees(pions);
+  const { position: positionDe, enMouvement } = usePositionsAnimees(pions);
   const parCase = new Map<number, PionDessin[]>();
   for (const p of pions) { const k = positionDe(p); parCase.set(k, [...(parCase.get(k) || []), p]); }
   const cliquable = !!(onCase || onCaseDouble);
   const dernier = pos[pos.length - 1];
   const centre = (i: number) => ({ x: pos[i].x + 0.5, y: pos[i].y + 0.5 });
+  // caméra : zoom sur le pion qui bouge
+  const pionBouge = suivre && enMouvement ? pions.find((p) => p.id === enMouvement) : null;
+  const cible = useCamera(pionBouge && pos[positionDe(pionBouge)] ? centre(positionDe(pionBouge)) : null);
+  const z = cible ? Math.max(1, Math.min(zoom, Math.min(colonnesG, lignes) / 2.5)) : 1;
+  const borne = (v: number) => Math.max(100 - 100 * z, Math.min(0, v));
+  const cam = cible ? { scale: z, x: borne(50 - (cible.x / colonnesG) * 100 * z) + '%', y: borne(50 - (cible.y / lignes) * 100 * z) + '%' } : { scale: 1, x: '0%', y: '0%' };
+  const pas = (DUREE_UN_PAS * 0.85) / 1000;
   return (
-    <div className={'relative w-full ' + className} style={{ aspectRatio: `${colonnesG} / ${lignes}` }}>
-      {/* chemin entre les cases (en boucle : retour pointillé de l'arrivée au départ ; en circuit : une flèche de sens par liaison) */}
+    <div className={'relative w-full ' + (z > 1 ? 'overflow-hidden ' : '') + className} style={{ aspectRatio: `${colonnesG} / ${lignes}` }}>
+     <motion.div className="absolute inset-0" style={{ transformOrigin: '0 0' }} initial={false} animate={cam} transition={{ type: 'tween', ease: 'easeInOut', duration: cible ? 0.55 : 0.7 }}>
+      {/* chemin entre les cases (en boucle : retour pointillé de l'arrivée au départ ; en circuit : liaisons sans sens) */}
       <svg className="absolute inset-0 h-full w-full" viewBox={`0 0 ${colonnesG} ${lignes}`} preserveAspectRatio="none" aria-hidden>
         {enCircuit ? g.suiv.map((s, i) => s.map((j) => {
-          const a = centre(i), b = centre(j), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-          const ang = Math.atan2(b.y - a.y, b.x - a.x), t = 0.1;
-          const pt = (r: number, d: number) => `${m.x + Math.cos(ang + d) * r},${m.y + Math.sin(ang + d) * r}`;
-          return (
-            <g key={i + '-' + j}>
-              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="rgba(0,0,0,.35)" strokeWidth="0.2" />
-              <polygon points={`${pt(t, 0)} ${pt(t, 2.4)} ${pt(t, -2.4)}`} fill="#ffcc1f" stroke="rgba(0,0,0,.45)" strokeWidth="0.02" />
-            </g>
-          );
+          const a = centre(i), b = centre(j);
+          return <line key={i + '-' + j} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="rgba(0,0,0,.4)" strokeWidth="0.24" strokeLinecap="square" />;
         })) : (
           <>
             <polyline points={pos.map((p) => `${p.x + 0.5},${p.y + 0.5}`).join(' ')} fill="none" stroke="rgba(0,0,0,.35)" strokeWidth="0.22" strokeLinejoin="miter" strokeLinecap="square" />
@@ -166,7 +194,6 @@ export function Plateau({ colonnes, circuit, proposees, cases, pions = [], actif
         const finTour = boucle && c.type === 'arrivee';
         const s = finTour ? STYLE_FIN_TOUR : STYLE_CASE[c.type];
         const p = pos[i];
-        const ici = parCase.get(i) || [];
         const proposee = !!proposees?.includes(i);
         const encadree = selection === i || proposee;
         return (
@@ -184,37 +211,48 @@ export function Plateau({ colonnes, circuit, proposees, cases, pions = [], actif
               <span className="absolute left-[12%] top-[5%] text-[17cqmin] opacity-60">{i + 1}</span>
               {estCaseQuestion(c.type) && c.difficulte && <span className="absolute right-[9%] top-[9%] text-[11cqmin] leading-none"><Losanges d={c.difficulte} taille="1em" vide={c.type === 'question' ? undefined : 'rgba(255,255,255,.35)'} plein={c.type === 'question' ? undefined : '#fff'} /></span>}
               {finTour && dernierTour && <span className="absolute right-[7%] top-[6%] h-[24cqmin] w-[24cqmin] text-[#ffcc1f] drop-shadow" title={T.plateau.dernierTour}><IconeCase type="arrivee" classe="h-full w-full" /></span>}
-              {finTour ? <IconeBoucle /> : <IconeCase type={c.type} aQuestion={c.aQuestion} angle={c.type === 'bonus' || c.type === 'malus' ? angleFleche(c.type, i, pos, g.suiv, g.prec) : 0} />}
+              {finTour ? <IconeBoucle /> : <IconeCase type={c.type} aQuestion={c.aQuestion} angle={c.type === 'bonus' || c.type === 'malus' ? angleFleche(c.type, i, pos, g.suiv, g.prec, versDep) : 0} />}
               {(c.type === 'bonus' || c.type === 'malus' || c.type === 'cible') && c.effet ? <span className="text-[22cqmin] leading-none">{c.effet > 0 ? '+' + c.effet : c.effet}</span> : null}
               {c.libelle && <span className="max-w-full truncate px-1 text-[15cqmin]">{c.libelle}</span>}
             </button>
-            {/* pions debout sur la case, en petit groupe */}
-            <div className="pointer-events-none absolute inset-0">
-              {ici.slice(0, 6).map((pi, k) => {
-                const n = Math.min(ici.length, 6);
-                const larg = n === 1 ? 46 : n === 2 ? 38 : n <= 4 ? 32 : 26;
-                const col = n <= 2 ? n : n <= 4 ? 2 : 3;
-                const x = (k % col) - (col - 1) / 2, y = Math.floor(k / col);
-                return (
-                  <motion.button layoutId={'pion-' + pi.id} key={pi.id} type="button" onClick={(e) => { e.stopPropagation(); onPion?.(pi.id); }}
-                    transition={{ type: 'tween', ease: 'easeInOut', duration: (DUREE_UN_PAS * 0.85) / 1000 }}
-                    className={'pointer-events-auto absolute ' + (pi.id === actif || pi.id === moi ? 'z-20' : 'z-10')}
-                    style={{ width: larg + '%', left: `calc(50% + ${x * larg * 0.78}% - ${larg / 2}%)`, bottom: `${8 + y * 16}%` }} title={pi.nom}>
-                    {/* petit saut à chaque case franchie */}
-                    <motion.div key={i} initial={{ y: 0 }} animate={{ y: [0, -14, 0] }} transition={{ duration: (DUREE_UN_PAS * 0.85) / 1000, ease: 'easeOut' }}>
-                      <motion.div animate={pi.id === actif ? { y: [0, -6, 0] } : { y: 0 }} transition={pi.id === actif ? { repeat: Infinity, duration: 1.1, ease: 'easeInOut' } : {}}>
-                        {pi.id === moi && <span className="absolute -top-[38%] left-1/2 -translate-x-1/2 text-[min(4vw,1.4rem)] leading-none text-white texte-ombre">▼</span>}
-                        <Pion couleur={pi.couleur} forme={pi.forme} actif={pi.id === actif} className="block w-full" />
-                      </motion.div>
-                    </motion.div>
-                  </motion.button>
-                );
-              })}
-              {ici.length > 6 && <span className="absolute right-[6%] top-[6%] z-30 bg-black/70 px-1 text-xs font-bold text-white">+{ici.length - 6}</span>}
-            </div>
           </motion.div>
         );
       })}
+      {/* pions debout sur leur case, en petit groupe (calque à part : ils glissent d'une case à l'autre) */}
+      <div className="pointer-events-none absolute inset-0">
+        {[...parCase].flatMap(([k, ici]) => {
+          const p = pos[k];
+          if (!p) return [];
+          const n = Math.min(ici.length, 6);
+          const larg = n === 1 ? 46 : n === 2 ? 38 : n <= 4 ? 32 : 26;
+          const col = n <= 2 ? n : n <= 4 ? 2 : 3;
+          const cw = 100 / colonnesG, ch = 100 / lignes;
+          const els = ici.slice(0, 6).map((pi, idx) => {
+            const x = (idx % col) - (col - 1) / 2, y = Math.floor(idx / col);
+            const left = (p.x * cw) + cw * (0.5 + (x * larg * 0.78 - larg / 2) / 100);
+            const top = (p.y * ch) + ch * (1 - (8 + y * 16) / 100);
+            return (
+              <motion.button key={pi.id} type="button" onClick={(e) => { e.stopPropagation(); onPion?.(pi.id); }}
+                initial={false} animate={{ left: left + '%', top: top + '%', width: (larg / 100) * cw + '%' }} transition={{ type: 'tween', ease: 'easeInOut', duration: pas }}
+                className={'absolute h-0 ' + (onPion ? 'pointer-events-auto ' : '') + (pi.id === actif || pi.id === moi ? 'z-20' : 'z-10')} title={pi.nom}>
+                <div className="absolute bottom-0 left-0 w-full">
+                  {/* petit saut à chaque case franchie */}
+                  <motion.div key={k} initial={{ y: 0 }} animate={{ y: [0, -14, 0] }} transition={{ duration: pas, ease: 'easeOut' }}>
+                    <motion.div animate={pi.id === actif ? { y: [0, -6, 0] } : { y: 0 }} transition={pi.id === actif ? { repeat: Infinity, duration: 1.1, ease: 'easeInOut' } : {}}>
+                      {pi.id === moi && <span className="absolute -top-[38%] left-1/2 -translate-x-1/2 text-[min(4vw,1.4rem)] leading-none text-white texte-ombre">▼</span>}
+                      <Pion couleur={pi.couleur} forme={pi.forme} actif={pi.id === actif} className="block w-full" />
+                    </motion.div>
+                  </motion.div>
+                </div>
+              </motion.button>
+            );
+          });
+          if (ici.length > 6) els.push(<span key={'n' + k} className="absolute z-30 bg-black/70 px-1 text-xs font-bold text-white" style={{ left: `${(p.x + 0.7) * cw}%`, top: `${(p.y + 0.06) * ch}%` }}>+{ici.length - 6}</span>);
+          return els;
+        })}
+      </div>
+      {children}
+     </motion.div>
     </div>
   );
 }

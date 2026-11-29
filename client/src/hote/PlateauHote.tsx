@@ -1,5 +1,5 @@
 // Mode jeu de plateau : le plateau, les pions, l'objectif, et (dans l'appli) les commandes du modérateur.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { caseApresDeplacement, estCaseQuestion } from '@kapout/shared';
 import { useRestant } from '../lib/horloge';
@@ -8,6 +8,9 @@ import { Plateau, Losanges, geometriePlateau } from '../composants/Plateau';
 import { Pion } from '../composants/Pion';
 import * as sons from '../lib/sons';
 import type { PropsEcran } from './Ecran';
+
+// dé 3D (three.js) : chargé à part, seulement pour le plateau
+const De3D = lazy(() => import('../composants/De3D'));
 
 export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
   const pl = vue.plateau!;
@@ -25,15 +28,14 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
     dernierLancer.current = pl.de.lancement;
     const valeur = pl.de.valeur, faces = pl.de.faces;
     if (pl.de.manuel) { setFaceAff(valeur); if (son) sons.revelation(); return; }   // dé physique : pas de roulement
+    // le dé 3D roule sur le plateau : la valeur s'affiche quand il s'arrête (au plus tard après quelques secondes)
     setRoule(true);
-    if (son) sons.roulement(0.9);
-    let n = 0;
-    const t = setInterval(() => {
-      setFaceAff(1 + Math.floor(Math.random() * faces));
-      if (++n > 10) { clearInterval(t); setFaceAff(valeur); setRoule(false); if (son) sons.revelation(); }
-    }, 85);
-    return () => clearInterval(t);
+    setFaceAff(null);
+    void faces;
+    const t = setTimeout(() => reveler(valeur), 4500);
+    return () => clearTimeout(t);
   }, [pl.de.lancement]); // eslint-disable-line
+  const reveler = (v: number) => { setRoule((r) => { if (r && son) sons.revelation(); return false; }); setFaceAff(v); };
   // bandeau de l'effet appliqué automatiquement (bonus, malus, récompense)
   const [bandeau, setBandeau] = useState<NonNullable<typeof pl.evenement> | null>(null);
   const dernierEvt = useRef(pl.evenement?.id || 0);
@@ -47,7 +49,7 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
     const t = setTimeout(() => setBandeau(null), 2300);
     return () => clearTimeout(t);
   }, [pl.evenement?.id]); // eslint-disable-line
-  useEffect(() => { if (!roule) setFaceAff(pl.de.valeur); }, [pl.de.valeur]); // eslint-disable-line
+  useEffect(() => { if (pl.de.valeur == null) { setFaceAff(null); setRoule(false); } }, [pl.de.valeur]);   // nouveau tour : dé à relancer
   useEffect(() => { if (pl.gagnant && son) sons.fanfare(); }, [pl.gagnant?.id]); // eslint-disable-line
 
   const nb = pl.cases.length;
@@ -56,13 +58,13 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
   const circuit = pl.circuit;
   const geo = useMemo(() => geometriePlateau(nb, pl.colonnes, circuit), [nb, pl.colonnes, circuit]);
   const deplacer = (pos: number) => { if (controles && actif) socket.emit('hote:plateauDeplacer', { pionId: actif.id, position: pos }); };
-  /** une case en avant / en arrière : en circuit, en suivant les flèches (l'anneau d'abord) */
-  const voisine = (pos: number, sens: 1 | -1) => (circuit ? (sens > 0 ? geo.suiv[pos]?.[0] : geo.prec[pos]?.[0]) ?? pos : pos + sens);
   /** le pion va case par case jusqu'à la case (règles automatiques : la case décide ensuite) */
   const aller = (pos: number) => { if (controles && actif) socket.emit('hote:plateauAller', { pionId: actif.id, position: pos }); };
-  /** circuit : le serveur suit les flèches (et demande la case si le chemin se sépare) */
-  const avancerCircuit = (id: string, n: number) => { if (controles) socket.emit('hote:plateauAvancer', { pionId: id, cases: n }); };
-  const avancer = (n: number) => actif && (circuit ? avancerCircuit(actif.id, n) : aller(caseApresDeplacement(actif.position, n, nb, o.arriveeExacte, boucle)));
+  /** circuit (pas de sens) : le serveur propose les cases possibles (n < 0 : vers le départ) ; de = valeur du dé */
+  const avancerCircuit = (id: string, n: number, de = false) => { if (controles) socket.emit('hote:plateauAvancer', { pionId: id, cases: n, de }); };
+  /** une case de plus ou de moins (circuit : une case voisine au choix, ou vers le départ) */
+  const unPas = (sens: 1 | -1) => actif && (circuit ? avancerCircuit(actif.id, sens) : deplacer(actif.position + sens));
+  const avancer = (n: number, de = false) => actif && (circuit ? avancerCircuit(actif.id, n, de) : aller(caseApresDeplacement(actif.position, n, nb, o.arriveeExacte, boucle)));
   const lancerPhysique = (e: React.FormEvent) => {
     e.preventDefault();
     const v = Math.round(Number(valeurPhysique));
@@ -99,7 +101,18 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
   const restantChoix = useRestant(ch?.fin ?? null);
   const choixManuel = !ch && !pl.auto && controles && actif && caseActive && (caseActive.type === 'cible' || caseActive.type === 'vs')
     ? pl.pions.filter((p) => (caseActive.type === 'cible' && (caseActive.effet || 0) > 0) || p.id !== actif.id) : null;
-  const pionsChoix = ch ? pl.pions.filter((p) => ch.cibles.includes(p.id)) : choixManuel;
+  const pionsChoixTous = ch ? pl.pions.filter((p) => ch.cibles.includes(p.id)) : choixManuel;
+  // clic sur une case du plateau : un seul pion visé dessus = choisi ; plusieurs = la liste se limite à eux
+  const [caseVisee, setCaseVisee] = useState<number | null>(null);
+  useEffect(() => setCaseVisee(null), [ch?.type, ch?.pion, ch?.fin]);
+  const pionsChoix = caseVisee != null && pionsChoixTous?.some((p) => p.position === caseVisee) ? pionsChoixTous.filter((p) => p.position === caseVisee) : pionsChoixTous;
+  const casesCibles = !chemin && pionsChoixTous?.length ? [...new Set(pionsChoixTous.map((p) => p.position))] : null;
+  const cliquerCase = (i: number) => {
+    if (chemin) return socket.emit('hote:plateauChemin', i);
+    const ici = pionsChoixTous?.filter((p) => p.position === i) || [];
+    if (ici.length === 1) socket.emit('hote:plateauCible', ici[0].id);
+    else if (ici.length > 1) setCaseVisee(i);
+  };
   const montrerGagnant = pl.gagnant && gagnantVu !== pl.gagnant.id;
 
   return (
@@ -107,8 +120,14 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center">
         <div className="w-full" style={{ maxWidth: `calc((100vh - 8vmin) * ${geo.largeur} / ${geo.hauteur})` }}>
           <div className="plateau-socle p-[1.4vmin]">
-            <Plateau colonnes={pl.colonnes} circuit={circuit} proposees={chemin?.destinations} onCase={controles && chemin ? (i) => socket.emit('hote:plateauChemin', i) : undefined} cases={pl.cases} pions={pl.pions} actif={pl.actif} boucle={boucle} dernierTour={pl.dernierTour} melange={pl.melange?.id}
-              onCaseDouble={controles ? aller : undefined} onPion={controles ? (id) => socket.emit('hote:plateauActif', id) : undefined} />
+            <Plateau colonnes={pl.colonnes} circuit={circuit} proposees={chemin?.destinations ?? casesCibles} onCase={controles && (chemin || casesCibles) ? cliquerCase : undefined} cases={pl.cases} pions={pl.pions} actif={pl.actif} boucle={boucle} dernierTour={pl.dernierTour} melange={pl.melange?.id}
+              onCaseDouble={controles ? aller : undefined} onPion={controles && !casesCibles && !chemin ? (id) => socket.emit('hote:plateauActif', id) : undefined} suivre>
+              {pl.de.actif && (
+                <Suspense fallback={null}>
+                  <De3D largeur={geo.largeur} hauteur={geo.hauteur} lancement={pl.de.lancement} valeur={pl.de.valeur} faces={pl.de.faces} manuel={pl.de.manuel} son={son} onArret={reveler} />
+                </Suspense>
+              )}
+            </Plateau>
           </div>
         </div>
       </div>
@@ -148,8 +167,8 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
                 <div className="text-xs font-bold opacity-90">{T.plateau.choisirCase}</div>
                 <div className="flex flex-wrap gap-1.5">
                   {(chemin.destinations || []).map((d) => (
-                    <button key={d} className="btn btn-blanc !px-2 !py-1.5 text-sm" onClick={() => socket.emit('hote:plateauChemin', d)}>
-                      {T.plateau.destination(d + 1, T.plateauEditeur.types[pl.cases[d]?.type] || '')}
+                    <button key={d} className="btn btn-blanc min-w-[2.6rem] !px-2 !py-1.5 text-sm" title={T.plateau.destination(d + 1, T.plateauEditeur.types[pl.cases[d]?.type] || '')} onClick={() => socket.emit('hote:plateauChemin', d)}>
+                      {d + 1}
                     </button>
                   ))}
                 </div>
@@ -185,15 +204,15 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
 
         {pl.de.actif && (
           <div className="panneau-sombre flex items-center gap-3 p-3">
-            <motion.div animate={roule ? { rotate: [0, 90, 180, 270, 360] } : { rotate: 0 }} transition={{ repeat: roule ? Infinity : 0, duration: 0.4 }}
+            <motion.div key={faceAff ?? 'x'} initial={{ scale: roule ? 1 : 0.6 }} animate={roule ? { opacity: [0.4, 1, 0.4] } : { scale: 1, opacity: 1 }} transition={roule ? { repeat: Infinity, duration: 0.8 } : { type: 'spring', stiffness: 320, damping: 14 }}
               className="de flex h-[9vmin] w-[9vmin] shrink-0 items-center justify-center text-[5vmin] font-black">
-              {faceAff ?? '?'}
+              {roule ? '…' : faceAff ?? '?'}
             </motion.div>
             {controles && (
               <div className="flex flex-1 flex-col gap-2">
                 <button className={'btn !py-2 text-sm ' + (pl.auto ? 'btn-vert !py-3 text-base' : 'btn-blanc')} onClick={() => socket.emit('hote:plateauDe')} disabled={roule || (pl.auto && pl.de.valeur != null)}>{T.plateau.lancerDe}{pl.auto ? ' · ' + T.plateau.espace : ''}</button>
                 {!pl.auto && pl.de.valeur && actif && !roule && (
-                  <button className="btn btn-vert !py-2 text-sm" onClick={() => avancer(pl.de.valeur!)}>{T.plateau.avancer(pl.de.valeur)}</button>
+                  <button className="btn btn-vert !py-2 text-sm" onClick={() => avancer(pl.de.valeur!, true)}>{T.plateau.avancer(pl.de.valeur)}</button>
                 )}
                 {/* dé physique : la valeur tapée remplace le jet */}
                 <form className="flex gap-1.5" onSubmit={lancerPhysique} title={T.plateau.dePhysiqueAide}>
@@ -218,8 +237,8 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
               );
             })}
             <div className="flex gap-2">
-              <button className="btn btn-noir flex-1 !py-2" title={T.plateau.reculer} onClick={() => deplacer(voisine(actif.position, -1))}>−1</button>
-              <button className="btn btn-noir flex-1 !py-2" title={T.plateau.avancer1} onClick={() => deplacer(voisine(actif.position, 1))}>+1</button>
+              <button className="btn btn-noir flex-1 !py-2" title={T.plateau.reculer} onClick={() => unPas(-1)}>−1</button>
+              <button className="btn btn-noir flex-1 !py-2" title={T.plateau.avancer1} onClick={() => unPas(1)}>+1</button>
             </div>
             {pl.auto && <p className="text-xs font-bold opacity-80">{T.plateau.reglesAuto}</p>}
             {!pl.auto && caseActive && (caseActive.type === 'bonus' || caseActive.type === 'malus') && caseActive.effet ? (

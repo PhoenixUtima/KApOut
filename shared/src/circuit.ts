@@ -1,5 +1,5 @@
 // KApOut — plateau en circuit (objectif « premier à N points ») : un anneau et des traverses, sans case d'arrivée.
-// Déplacements avec embranchements (le joueur choisit sa case), tracé et cases tirés au hasard, et la règle des cases
+// Pas de sens : au dé, le joueur choisit sa case parmi toutes celles qu'il peut atteindre ; tracé et cases tirés au hasard, et la règle des cases
 // bonus / malus : leur effet ne doit jamais faire tomber sur une autre case bonus / malus.
 // Code pur (sans dépendance) : utilisé par le serveur, l'interface et les tests.
 import type { CircuitPlateau, CasePlateau, ReglagePlateau, TypeCase, Difficulte, ObjectifPlateau } from './types';
@@ -77,98 +77,71 @@ export function nbEmbranchements(c: CircuitPlateau): number {
 }
 
 /* ---------------- déplacements ---------------- */
+// Pas de sens sur le circuit : on va d'une case à une case voisine dans n'importe quelle direction.
 
-/**
- * toutes les cases où l'on peut arriver en avançant d'exactement n cases (un trajet par case d'arrivée, l'anneau en premier).
- * Plusieurs = le chemin se sépare : le joueur choisit.
- */
-export function destinationsAvant(c: CircuitPlateau, depart: number, n: number): Trajet[] {
-  let couche = new Map<number, number[]>([[depart, []]]);
-  for (let k = 0; k < Math.max(0, Math.round(n)); k++) {
-    const suite = new Map<number, number[]>();
-    for (const [i, cases] of couche) for (const j of c.suivantes[i] || []) if (!suite.has(j)) suite.set(j, [...cases, j]);
-    if (!suite.size) break;
-    couche = suite;
+/** cases voisines de chaque case (liaisons du tracé, dans les deux sens) */
+export function voisinsCircuit(c: CircuitPlateau): number[][] {
+  const v = c.positions.map(() => new Set<number>());
+  c.suivantes.forEach((s, i) => s.forEach((j) => { v[i]?.add(j); v[j]?.add(i); }));
+  return v.map((l) => [...l].sort((a, b) => a - b));
+}
+
+/** plus courts chemins depuis une case : distance et case d'où l'on vient pour chaque case */
+function parcours(voisins: number[][], depart: number): { dist: Map<number, number>; parent: Map<number, number> } {
+  const dist = new Map([[depart, 0]]), parent = new Map<number, number>();
+  const file = [depart];
+  while (file.length) {
+    const i = file.shift()!;
+    for (const j of voisins[i] || []) if (!dist.has(j)) { dist.set(j, dist.get(i)! + 1); parent.set(j, i); file.push(j); }
   }
-  return [...couche].map(([arrivee, cases]) => ({ arrivee, cases, tours: cases.filter((x) => x === 0).length }));
+  return { dist, parent };
+}
+function trajetVers(parent: Map<number, number>, depart: number, cible: number): Trajet {
+  const cases: number[] = [];
+  for (let p = cible; p !== depart && parent.has(p); p = parent.get(p)!) cases.unshift(p);
+  return { arrivee: cases.length ? cible : depart, cases, tours: cases.filter((x) => x === 0).length };
 }
 
 /**
- * recul de n cases : le pion refait en sens inverse le chemin par lequel il est venu (historique = cases occupées avant,
- * la dernière = la précédente) ; sans historique, la case précédente de l'anneau. On ne recule pas au-delà du départ.
+ * jet de dé : toutes les cases à n cases ou moins (dans tous les sens), chacune avec le chemin le plus court ;
+ * les plus lointaines d'abord. Le joueur choisit celle où il veut aller.
  */
-export function reculerCircuit(c: CircuitPlateau, depart: number, n: number, historique: number[] = [], prec = precedentesCircuit(c)): Trajet {
-  const h = [...historique];
+export function casesAtteignables(c: CircuitPlateau, depart: number, n: number, voisins = voisinsCircuit(c)): Trajet[] {
+  const { dist, parent } = parcours(voisins, depart);
+  return [...dist].filter(([i, d]) => i !== depart && d <= Math.round(n)).map(([i]) => trajetVers(parent, depart, i))
+    .sort((a, b) => b.cases.length - a.cases.length || a.arrivee - b.arrivee);
+}
+
+/**
+ * bonus, « Cases + » : les cases à exactement n cases (dans tous les sens ; à défaut les plus lointaines). Plusieurs = le
+ * joueur choisit.
+ */
+export function casesADistance(c: CircuitPlateau, depart: number, n: number, voisins = voisinsCircuit(c)): Trajet[] {
+  const { dist, parent } = parcours(voisins, depart);
+  const m = Math.min(Math.round(n), Math.max(0, ...dist.values()));
+  if (m <= 0) return [{ arrivee: depart, cases: [], tours: 0 }];
+  return [...dist].filter(([, d]) => d === m).map(([i]) => trajetVers(parent, depart, i)).sort((a, b) => a.arrivee - b.arrivee);
+}
+
+/** malus, recul d'un duel : n cases vers le départ par le chemin le plus court (on s'arrête sur le départ) */
+export function versDepart(c: CircuitPlateau, depart: number, n: number, voisins = voisinsCircuit(c)): Trajet {
+  const { dist } = parcours(voisins, 0);
   const cases: number[] = [];
   let p = depart;
-  for (let k = 0; k < Math.abs(Math.round(n)); k++) {
-    if (p === 0 || !prec[p]?.length) break;
-    let q = h.pop();
-    if (q == null || !prec[p].includes(q)) { q = prec[p][0]; h.length = 0; }
+  for (let k = 0; k < Math.abs(Math.round(n)) && p !== 0; k++) {
+    const q = (voisins[p] || []).find((j) => dist.get(j) === (dist.get(p) ?? 0) - 1);
+    if (q == null) break;
     p = q;
     cases.push(p);
   }
   return { arrivee: p, cases, tours: 0 };
 }
 
-/**
- * jet de dé en circuit : toutes les cases à n cases ou moins (en suivant les flèches), chacune avec le chemin le plus court ;
- * les plus lointaines d'abord. Le joueur choisit celle où il veut aller.
- */
-export function casesAtteignables(c: CircuitPlateau, depart: number, n: number): Trajet[] {
-  const chemin = new Map<number, number[]>([[depart, []]]);
-  let front = [depart];
-  for (let k = 0; k < Math.max(0, Math.round(n)) && front.length; k++) {
-    const suite: number[] = [];
-    for (const i of front) for (const j of c.suivantes[i] || []) if (!chemin.has(j)) { chemin.set(j, [...chemin.get(i)!, j]); suite.push(j); }
-    front = suite;
-  }
-  chemin.delete(depart);
-  return [...chemin].map(([arrivee, cases]) => ({ arrivee, cases, tours: cases.filter((x) => x === 0).length }))
-    .sort((a, b) => b.cases.length - a.cases.length);
-}
-
-/** toutes les cases où un recul de n peut mener (quel que soit le chemin par lequel le pion est venu) */
-export function arriveesArriere(c: CircuitPlateau, depart: number, n: number, prec = precedentesCircuit(c)): number[] {
-  let couche = new Set([depart]);
-  for (let k = 0; k < Math.abs(Math.round(n)); k++) {
-    const s = new Set<number>();
-    for (const i of couche) { if (i === 0 || !prec[i]?.length) s.add(i); else for (const j of prec[i]) s.add(j); }
-    couche = s;
-  }
-  return [...couche];
-}
-
-/** chemin le plus court vers une case (en suivant les flèches ; deuxSens : on peut aussi les remonter, pour corriger à la main) */
-export function cheminCircuit(c: CircuitPlateau, depart: number, cible: number, deuxSens = false): Trajet {
-  const n = c.positions.length;
-  cible = Math.max(0, Math.min(n - 1, Math.round(cible)));
+/** chemin le plus court vers une case (dans tous les sens) */
+export function cheminCircuit(c: CircuitPlateau, depart: number, cible: number, voisins = voisinsCircuit(c)): Trajet {
+  cible = Math.max(0, Math.min(c.positions.length - 1, Math.round(cible)));
   if (cible === depart) return { arrivee: cible, cases: [], tours: 0 };
-  const prec = deuxSens ? precedentesCircuit(c) : null;
-  const parent = new Map<number, number>([[depart, -1]]);
-  const file = [depart];
-  while (file.length && !parent.has(cible)) {
-    const i = file.shift()!;
-    for (const j of [...(c.suivantes[i] || []), ...(prec?.[i] || [])]) if (!parent.has(j)) { parent.set(j, i); file.push(j); }
-  }
-  if (!parent.has(cible)) return { arrivee: depart, cases: [], tours: 0 };
-  const cases: number[] = [];
-  for (let p = cible; p !== depart; p = parent.get(p)!) cases.unshift(p);
-  // un tour = entrer sur le départ en avançant
-  const tours = cases.filter((x, k) => x === 0 && (c.suivantes[k ? cases[k - 1] : depart] || []).includes(0)).length;
-  return { arrivee: cible, cases, tours };
-}
-
-/** historique d'un pion après un déplacement : remonter d'une case la retire, avancer ajoute la case quittée */
-export function suivreHistorique(historique: number[], depart: number, cases: number[], max = 120): number[] {
-  const h = [...historique];
-  let p = depart;
-  for (const q of cases) {
-    if (h.length && h[h.length - 1] === q) h.pop();
-    else h.push(p);
-    p = q;
-  }
-  return h.length > max ? h.slice(h.length - max) : h;
+  return trajetVers(parcours(voisins, depart).parent, depart, cible);
 }
 
 /* ---------------- tracé au hasard ---------------- */
@@ -289,18 +262,18 @@ export function casesAuHasard(n: number, avecArrivee: boolean, alea: Alea = Math
 
 const deplaceLePion = (c: CasePlateau | undefined) => !!c && (c.type === 'bonus' || c.type === 'malus') && !!c.effet;
 
-interface Contexte { n: number; circuit: CircuitPlateau | null; prec: number[][] | null; objectif: ObjectifPlateau }
+interface Contexte { n: number; circuit: CircuitPlateau | null; voisins: number[][] | null; objectif: ObjectifPlateau }
 function contexte(pl: Pick<ReglagePlateau, 'objectif' | 'circuit' | 'cases'>): Contexte {
   const circuit = estCircuit(pl) ? pl.circuit! : null;
-  return { n: pl.cases.length, circuit, prec: circuit ? precedentesCircuit(circuit) : null, objectif: pl.objectif };
+  return { n: pl.cases.length, circuit, voisins: circuit ? voisinsCircuit(circuit) : null, objectif: pl.objectif };
 }
 
-/** cases où peut mener l'effet de la case i (bonus : en avant, tous les embranchements ; malus : en arrière, tous les chemins) */
+/** cases où peut mener l'effet de la case i (circuit : bonus = toutes les cases au choix, malus = vers le départ) */
 function arrivees(ctx: Contexte, cases: CasePlateau[], i: number): number[] {
   const c = cases[i];
   if (!deplaceLePion(c)) return [];
   const n = Math.abs(c.effet!), avant = c.type === 'bonus';
-  if (ctx.circuit) return avant ? destinationsAvant(ctx.circuit, i, n).map((t) => t.arrivee) : arriveesArriere(ctx.circuit, i, n, ctx.prec!);
+  if (ctx.circuit) return avant ? casesADistance(ctx.circuit, i, n, ctx.voisins!).map((t) => t.arrivee) : [versDepart(ctx.circuit, i, n, ctx.voisins!).arrivee];
   const o = { exacte: ctx.objectif.arriveeExacte, boucle: ctx.objectif.type === 'tours' };
   return [deplacement(i, avant ? n : -n, ctx.n, o).arrivee];
 }
