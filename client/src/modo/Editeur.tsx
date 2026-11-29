@@ -7,7 +7,7 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   type Quiz, type Question, type TypeQuestion, TYPES_QUESTION, TEMPS_POSSIBLES,
   nouvelleQuestion, adapterType, problemesQuestion, nouvelId, plateauParDefaut, normaliserQuiz,
-  MUSIQUES, PLAYLISTS, ficheMusique, type Playlist
+  MUSIQUES, PLAYLISTS, ficheMusique, type Playlist, aDesChoix, miniatureYoutube
 } from '@kapout/shared';
 import { api, urlMedia } from '../lib/api';
 import { T, erreur as texteErreur } from '../i18n';
@@ -265,6 +265,10 @@ function Reglage({ titre, children }: { titre: string; children: React.ReactNode
 function Vignette({ q, i, actif, onClick, onDupliquer, onSupprimer }: { q: Question; i: number; actif: boolean; onClick: () => void; onDupliquer: () => void; onSupprimer?: () => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: q.id });
   const pb = problemesQuestion(q);
+  // blind test : pochette ou miniature YouTube ; cases de réponses seulement en QCM (en libre / buzzer elles restent vides)
+  const bt = q.type === 'blindtest' ? q.blindtest : undefined;
+  const imageBt = bt ? (bt.pochette ? urlMedia(bt.pochette) : bt.source?.type === 'youtube' ? miniatureYoutube(bt.source.id) : null) : null;
+  const morceau = bt ? [bt.titre, bt.artiste].map((x) => x.trim()).filter(Boolean).join(' — ') : '';
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 10 : undefined }} {...attributes} {...listeners}
       onClick={onClick} className={'group relative cursor-pointer rounded-lg border-2 p-2 ' + (actif ? 'border-k-violet bg-k-violet/10' : 'border-transparent bg-gray-50 hover:bg-gray-100') + (isDragging ? ' shadow-xl' : '')}>
@@ -275,10 +279,14 @@ function Vignette({ q, i, actif, onClick, onDupliquer, onSupprimer }: { q: Quest
       <div className="rounded bg-white p-1.5 shadow-sm">
         <p className="truncate text-center text-[11px] font-bold">{q.texte || '…'}</p>
         <div className="my-1 flex h-7 items-center justify-center">
-          {q.media?.type === 'image' ? <img src={urlMedia(q.media.src)} alt="" className="h-full rounded object-contain" />
+          {bt ? (imageBt ? <img src={imageBt} alt="" className="h-full rounded object-contain" /> : <span className={'text-lg font-black ' + (bt.source ? 'text-k-violet' : 'text-gray-300')}>♫</span>)
+            : q.media?.type === 'image' ? <img src={urlMedia(q.media.src)} alt="" className="h-full rounded object-contain" />
             : q.media?.type === 'youtube' ? <span className="text-sm">▶️</span> : <span className="text-gray-300">▢</span>}
         </div>
-        {q.reponses && (
+        {bt && bt.mode !== 'qcm' && (
+          <p className="truncate text-center text-[10px] font-bold text-gray-500">{T.blindtest.modes[bt.mode]}{morceau ? ' · ' + morceau : ''}</p>
+        )}
+        {q.reponses && aDesChoix(q) && (
           <div className="grid grid-cols-2 gap-0.5">
             {q.reponses.map((r, k) => {
               const b = bloc(q.type, k);
