@@ -2,7 +2,7 @@
 // Les pions avancent case par case (trajet envoyé par le serveur), les flèches bonus / malus suivent le chemin.
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { positionCase, angleEntreCases, DUREE_UN_PAS, type TypeCase, type Difficulte, type FormePion } from '@kapout/shared';
+import { positionCase, angleEntreCases, DUREE_UN_PAS, estCaseQuestion, type TypeCase, type Difficulte, type FormePion } from '@kapout/shared';
 import { Pion } from './Pion';
 import { T } from '../i18n';
 
@@ -16,7 +16,11 @@ const STYLE_CASE: Record<TypeCase, { fond: string; bord: string; texte: string }
   question: { fond: '#fbf8ef', bord: '#b9ae93', texte: '#2a0a5c' },
   bonus: { fond: '#2c8fd6', bord: '#145a8c', texte: '#fff' },
   malus: { fond: '#e2493b', bord: '#922417', texte: '#fff' },
-  vide: { fond: '#d9d2c3', bord: '#9d937f', texte: '#5b5242' }
+  vide: { fond: '#d9d2c3', bord: '#9d937f', texte: '#5b5242' },
+  cible: { fond: '#8e3fd6', bord: '#561f8a', texte: '#fff' },
+  vs: { fond: '#ef7a1a', bord: '#9a4507', texte: '#fff' },
+  tousRapide: { fond: '#12a39a', bord: '#0a645e', texte: '#fff' },
+  tousBonnes: { fond: '#3fb37f', bord: '#21714c', texte: '#fff' }
 };
 export const COULEUR_DIFFICULTE: Record<Difficulte, string> = { facile: '#2f9e12', moyen: '#e09b00', difficile: '#d6203a' };
 export const NIVEAU: Record<Difficulte, number> = { facile: 1, moyen: 2, difficile: 3 };
@@ -30,14 +34,27 @@ export function Losanges({ d, taille = '0.7em', vide = 'rgba(0,0,0,.15)', plein 
   );
 }
 
-function IconeCase({ type, aQuestion, angle = 0 }: { type: TypeCase; aQuestion?: boolean; angle?: number }) {
-  const p = { viewBox: '0 0 24 24', className: 'h-[42cqmin] w-[42cqmin]', fill: 'currentColor' } as const;
+/** objectif « tours » : la dernière case renvoie au départ (flèche en boucle plutôt que trophée) */
+const STYLE_FIN_TOUR = { fond: '#2d9cdb', bord: '#155f8a', texte: '#fff' };
+function IconeBoucle() {
+  return <svg viewBox="0 0 24 24" className="h-[42cqmin] w-[42cqmin]" fill="currentColor"><path d="M12 4a8 8 0 0 1 7.7 5.8l1.8-1 .5 6-5.3-2.8 1.9-1A6 6 0 0 0 6.3 10H4.2A8 8 0 0 1 12 4zm-7.5 8.2 5.3 2.8-1.9 1a6 6 0 0 0 10.8-2H20.8A8 8 0 0 1 4.3 15.2l-1.8 1-.5-6z" /></svg>;
+}
+
+function IconeCase({ type, aQuestion, angle = 0, classe }: { type: TypeCase; aQuestion?: boolean; angle?: number; classe?: string }) {
+  const p = { viewBox: '0 0 24 24', className: classe || 'h-[42cqmin] w-[42cqmin]', fill: 'currentColor' } as const;
   switch (type) {
     case 'depart': return <svg {...p}><path d="M5 2h2v20H5zM8 3h11l-2.5 4L19 11H8z" /></svg>;
     case 'arrivee': return <svg {...p}><path d="M6 3h12v3h3v3a5 5 0 0 1-5 5h-.3A5 5 0 0 1 13 16.9V19h3v2H8v-2h3v-2.1A5 5 0 0 1 8.3 14H8a5 5 0 0 1-5-5V6h3zm-1 5v1a3 3 0 0 0 1.4 2.5A9 9 0 0 1 6 9V8zm14 0h-1v1c0 .9-.1 1.7-.4 2.5A3 3 0 0 0 19 9z" /></svg>;
     // flèche double tournée vers la case où le pion va aller (le chemin serpente)
     case 'bonus': case 'malus': return <svg {...p} style={{ transform: `rotate(${angle}deg)` }}><path d="M3 5l9 7-9 7zm9 0l9 7-9 7z" /></svg>;
     case 'question': return <span className="text-[44cqmin] font-black leading-none">{aQuestion ? '★' : '?'}</span>;
+    // viseur
+    case 'cible': return <svg {...p} className="h-[36cqmin] w-[36cqmin]"><path d="M11 1h2v3.1A8 8 0 0 1 19.9 11H23v2h-3.1A8 8 0 0 1 13 19.9V23h-2v-3.1A8 8 0 0 1 4.1 13H1v-2h3.1A8 8 0 0 1 11 4.1zm1 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm0 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6z" /></svg>;
+    case 'vs': return <span className="text-[34cqmin] font-black italic leading-none tracking-tight">VS</span>;
+    // éclair : le plus rapide
+    case 'tousRapide': return <svg {...p}><path d="M13 2 4 14h6l-1 8 9-12h-6z" /></svg>;
+    // groupe : tout le monde
+    case 'tousBonnes': return <svg {...p}><path d="M8 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm8 0a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM2 18c0-3.3 2.7-6 6-6 1.6 0 3 .6 4 1.6A5.6 5.6 0 0 1 16 12c3.3 0 6 2.7 6 6v2H2z" /></svg>;
     default: return null;
   }
 }
@@ -85,10 +102,14 @@ interface Props {
   onPion?: (id: string) => void;
   /** plateau en boucle (objectif « tours ») */
   boucle?: boolean;
+  /** objectif « tours » : le premier pion fait son dernier tour (petit trophée sur la case de fin de tour) */
+  dernierTour?: boolean;
+  /** change quand les cases changent de place : elles se retournent */
+  melange?: number;
   className?: string;
 }
 
-export function Plateau({ colonnes, cases, pions = [], actif, moi, selection, onCase, onCaseDouble, onPion, boucle, className = '' }: Props) {
+export function Plateau({ colonnes, cases, pions = [], actif, moi, selection, onCase, onCaseDouble, onPion, boucle, dernierTour, melange, className = '' }: Props) {
   const lignes = Math.ceil(cases.length / colonnes);
   const positionDe = usePositionsAnimees(pions);
   const parCase = new Map<number, PionDessin[]>();
@@ -104,11 +125,13 @@ export function Plateau({ colonnes, cases, pions = [], actif, moi, selection, on
         {boucle && dernier && <line x1={dernier.x + 0.5} y1={dernier.y + 0.5} x2={pos[0].x + 0.5} y2={pos[0].y + 0.5} stroke="rgba(0,0,0,.3)" strokeWidth="0.12" strokeDasharray="0.25 0.2" />}
       </svg>
       {cases.map((c, i) => {
-        const s = STYLE_CASE[c.type];
+        const finTour = boucle && c.type === 'arrivee';
+        const s = finTour ? STYLE_FIN_TOUR : STYLE_CASE[c.type];
         const p = pos[i];
         const ici = parCase.get(i) || [];
         return (
-          <div key={i} className="absolute" style={{ left: `${(p.x / colonnes) * 100}%`, top: `${(p.y / lignes) * 100}%`, width: `${100 / colonnes}%`, height: `${100 / lignes}%` }}>
+          <motion.div key={i + ':' + (melange || 0)} initial={melange ? { rotateY: 90 } : false} animate={{ rotateY: 0 }} transition={{ delay: (i % 12) * 0.04, duration: 0.45 }}
+            className="absolute" style={{ left: `${(p.x / colonnes) * 100}%`, top: `${(p.y / lignes) * 100}%`, width: `${100 / colonnes}%`, height: `${100 / lignes}%` }}>
             <button type="button" onClick={() => onCase?.(i)} onDoubleClick={() => onCaseDouble?.(i)} disabled={!cliquable}
               className={'absolute inset-[5%] flex flex-col items-center justify-center font-black transition-transform ' + (cliquable ? 'hover:-translate-y-[2px]' : '!cursor-default') + (selection === i ? ' outline outline-4 outline-offset-2 outline-[#ffcc1f]' : '')}
               style={{
@@ -116,12 +139,12 @@ export function Plateau({ colonnes, cases, pions = [], actif, moi, selection, on
                 clipPath: selection === i ? undefined : 'polygon(10% 0, 100% 0, 100% 90%, 90% 100%, 0 100%, 0 10%)',
                 boxShadow: `inset 0 3px 0 rgba(255,255,255,.55), inset 0 -6px 0 ${s.bord}, inset 3px 0 0 rgba(255,255,255,.18), inset -3px 0 0 rgba(0,0,0,.12)`
               } as any}
-              title={c.libelle || T.plateauEditeur.types[c.type]}>
+              title={c.libelle || (finTour ? T.plateau.finTour : T.plateauEditeur.types[c.type])}>
               <span className="absolute left-[12%] top-[5%] text-[17cqmin] opacity-60">{i + 1}</span>
-              {c.type === 'question' && c.difficulte && <span className="absolute right-[9%] top-[9%] text-[11cqmin] leading-none"><Losanges d={c.difficulte} taille="1em" /></span>}
-              {boucle && i === cases.length - 1 && <span className="absolute right-[9%] top-[5%] text-[20cqmin] leading-none" title={T.plateau.boucle}>↻</span>}
-              <IconeCase type={c.type} aQuestion={c.aQuestion} angle={c.type === 'bonus' || c.type === 'malus' ? angleFleche(c.type, i, cases.length, colonnes) : 0} />
-              {(c.type === 'bonus' || c.type === 'malus') && c.effet ? <span className="text-[22cqmin] leading-none">{c.effet > 0 ? '+' + c.effet : c.effet}</span> : null}
+              {estCaseQuestion(c.type) && c.difficulte && <span className="absolute right-[9%] top-[9%] text-[11cqmin] leading-none"><Losanges d={c.difficulte} taille="1em" vide={c.type === 'question' ? undefined : 'rgba(255,255,255,.35)'} plein={c.type === 'question' ? undefined : '#fff'} /></span>}
+              {finTour && dernierTour && <span className="absolute right-[7%] top-[6%] h-[24cqmin] w-[24cqmin] text-[#ffcc1f] drop-shadow" title={T.plateau.dernierTour}><IconeCase type="arrivee" classe="h-full w-full" /></span>}
+              {finTour ? <IconeBoucle /> : <IconeCase type={c.type} aQuestion={c.aQuestion} angle={c.type === 'bonus' || c.type === 'malus' ? angleFleche(c.type, i, cases.length, colonnes) : 0} />}
+              {(c.type === 'bonus' || c.type === 'malus' || c.type === 'cible') && c.effet ? <span className="text-[22cqmin] leading-none">{c.effet > 0 ? '+' + c.effet : c.effet}</span> : null}
               {c.libelle && <span className="max-w-full truncate px-1 text-[15cqmin]">{c.libelle}</span>}
             </button>
             {/* pions debout sur la case, en petit groupe */}
@@ -148,7 +171,7 @@ export function Plateau({ colonnes, cases, pions = [], actif, moi, selection, on
               })}
               {ici.length > 6 && <span className="absolute right-[6%] top-[6%] z-30 bg-black/70 px-1 text-xs font-bold text-white">+{ici.length - 6}</span>}
             </div>
-          </div>
+          </motion.div>
         );
       })}
     </div>

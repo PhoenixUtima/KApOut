@@ -88,16 +88,41 @@ export interface PionPlateau {
 }
 export type CaseVue = { type: TypeCase; effet?: number; libelle?: string; aQuestion: boolean; difficulte?: Difficulte };
 
+/** qui répond à la question en cours (selon la case) */
+export type ModeQuestionPlateau = 'actif' | 'vs' | 'tousRapide' | 'tousBonnes';
+/** le joueur dont c'est le tour doit choisir un pion : cible d'un bonus / malus, ou adversaire d'un duel */
+export interface ChoixPlateau { type: 'cible' | 'vs'; pion: string; effet?: number; cibles: string[]; fin: number | null }
+/** conséquences d'une question sur le plateau (appliquées par les règles automatiques, sinon par l'animateur) */
+export interface ResultatPlateau {
+  pion: string; correcte: boolean | null; difficulte: Difficulte; cases: number;
+  mode: ModeQuestionPlateau;
+  /** duel / plus rapide : le pion gagnant (null = personne) */
+  gagnant?: string | null;
+  /** duel : le perdant, ce qu'il recule et les points qu'il perd */
+  perdant?: string | null; recul?: number; perte?: number;
+  /** déplacements à faire, dans l'ordre */
+  mouvements: { pion: string; cases: number }[];
+}
+
 export interface EtatPlateau {
   colonnes: number;
   cases: CaseVue[];
   pions: PionPlateau[];
   actif: string | null;          // pion dont c'est le tour
   de: { actif: boolean; faces: number; valeur: number | null; lancement: number; manuel: boolean };
-  quiRepond: 'actif' | 'tous';
   equipes: boolean;
-  /** résultat de la dernière question : difficulté jouée et cases gagnées (à appliquer par l'animateur) */
-  dernierResultat?: { pion: string; correcte: boolean | null; difficulte: Difficulte; cases: number } | null;
+  /** résultat de la dernière question : difficulté jouée et déplacements (à appliquer par l'animateur sans règles automatiques) */
+  dernierResultat?: ResultatPlateau | null;
+  /** choix en attente (cible / adversaire) */
+  choix: ChoixPlateau | null;
+  /** question en cours : qui répond, et l'adversaire du duel */
+  modeQuestion: ModeQuestionPlateau | null;
+  adversaire: string | null;
+  vsAdversaire: 'choix' | 'hasard';
+  /** les cases viennent de changer de place (objectif « tours ») : id pour l'animation, tour atteint */
+  melange: { id: number; tour: number } | null;
+  /** objectif « tours » : le premier pion fait son dernier tour */
+  dernierTour: boolean;
   objectif: ObjectifPlateau;
   recompenses: Record<Difficulte, { points: number; cases: number }>;
   tour: number;                  // numéro du tour de table (commence à 1)
@@ -177,7 +202,11 @@ export interface VueJoueur {
     position: number; nbCases: number; actif: boolean; nomActif?: string; gagnant?: string | null; difficulte?: Difficulte | null;
     /** de quoi dessiner le plateau sur le téléphone */
     colonnes: number; cases: CaseVue[]; pions: PionPlateau[]; monPion: string | null; actifId: string | null;
-    boucle: boolean; forme: FormePion;
+    boucle: boolean; forme: FormePion; melange?: number; dernierTour?: boolean;
+    /** choix en attente : moi = c'est à ce joueur de choisir */
+    choix?: (ChoixPlateau & { moi: boolean; nomPion: string }) | null;
+    /** duel en cours : les deux pions */
+    duel?: { a: string; b: string } | null;
   } | null;
   exclu?: boolean;
 }
@@ -203,6 +232,8 @@ export interface ClientVersServeur {
   'joueur:repondre': (p: { index: number; reponse: ReponseJoueur }, ack: Ack) => void;
   'joueur:quitter': () => void;
   'joueur:pion': (forme: FormePion) => void;
+  /** case cible / VS : le joueur dont c'est le tour choisit un pion */
+  'joueur:plateauCible': (pionId: string) => void;
   /** blind test, mode buzzer : un seul buzz par carte */
   'joueur:buzz': (p: { index: number }, ack: Ack<{ rang: number }>) => void;
   /* animateur (clé de l'appli obligatoire à la connexion) */
@@ -233,6 +264,8 @@ export interface ClientVersServeur {
   'hote:plateauAller': (p: { pionId: string; position: number }) => void;
   'hote:plateauDeplacer': (p: { pionId: string; position: number }) => void;
   'hote:plateauQuestion': (p: { questionId?: string | null }) => void;
+  /** l'animateur choisit à la place du joueur (cible / adversaire) */
+  'hote:plateauCible': (pionId: string) => void;
 }
 
 export interface DonneesSocket { role?: 'hote' | 'joueur'; pin?: string; joueurId?: string }

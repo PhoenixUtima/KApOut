@@ -3,7 +3,7 @@ import { Partie, DUREE_ANNONCE, OPTIONS_DEFAUT } from '../app/src/server/partie'
 // la plupart des tests répondent « réponse n°0 = la bonne » : ordre fixe ici, le mélange a ses propres tests
 OPTIONS_DEFAUT.reponsesAleatoires = false;
 const DUREE_AUTO = 10000;
-import { nouveauQuiz, nouvelleQuestion, adapterType, plateauParDefaut, DUREE_UN_PAS, type Quiz, type Question, type Rapport } from '@kapout/shared';
+import { nouveauQuiz, nouvelleQuestion, adapterType, plateauParDefaut, DUREE_UN_PAS, type Quiz, type Question, type Rapport, type TypeCase, type CasePlateau } from '@kapout/shared';
 
 function q(texte: string, bonnes: number[] = [0], temps = 20, extra: Partial<Question> = {}): Question {
   return {
@@ -247,10 +247,10 @@ describe('machine à états (mode classique)', () => {
 });
 
 describe('mode jeu de plateau', () => {
-  function quizPlateau(equipes: boolean, quiRepond: 'actif' | 'tous' = 'actif') {
+  function quizPlateau(equipes: boolean, tous = false) {
     const pl = plateauParDefaut(12);
     pl.equipes.actif = equipes;
-    pl.quiRepond = quiRepond;
+    pl.cases = pl.cases.map((c) => (c.type === 'question' || c.type === 'vs' || c.type === 'tousRapide' ? { ...c, type: tous ? 'tousBonnes' : 'question' } : c));
     pl.auto = false; // ces tests pilotent le plateau à la main
     const qs = [q('Q1'), q('Q2'), q('Q3')];
     pl.cases[3].questionId = qs[2].id;
@@ -273,7 +273,7 @@ describe('mode jeu de plateau', () => {
     expect(p.repondre(b.joueur.id, p.numero, [0])).toBe('pasTonTour');
     expect(p.repondre(a.joueur.id, p.numero, [0])).toBeNull();
     expect(p.phase).toBe('resultats'); // le seul joueur attendu a répondu
-    expect(p.vueHote().plateau?.dernierResultat).toEqual({ pion: a.joueur.id, correcte: true, difficulte: 'difficile', cases: 0 }); // case 3 = difficile, pas d'avance par défaut
+    expect(p.vueHote().plateau?.dernierResultat).toEqual({ pion: a.joueur.id, correcte: true, difficulte: 'difficile', cases: 0, mode: 'actif', mouvements: [] }); // case 3 = difficile, pas d'avance par défaut
     expect(p.vueHote().plateau?.gagnant).toBeNull();
     p.suivant();
     expect(p.phase).toBe('plateau');
@@ -304,10 +304,10 @@ describe('mode jeu de plateau', () => {
   });
 
   it('« tout le monde répond »', () => {
-    const p = new Partie('1', quizPlateau(false, 'tous'), deps());
+    const p = new Partie('1', quizPlateau(false, true), deps());
     const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
     if (!a.ok || !b.ok) throw new Error();
-    p.demarrer(); p.poserQuestionPlateau({});
+    p.demarrer(); p.plateauDeplacer(a.joueur.id, 3); p.poserQuestionPlateau({});
     vi.advanceTimersByTime(DUREE_ANNONCE);
     expect(p.repondre(b.joueur.id, p.numero, [0])).toBeNull();
   });
@@ -379,6 +379,189 @@ describe('mode jeu de plateau', () => {
     expect(alice.tours).toBe(1);
     expect(alice.trajet?.cases).toEqual([11, 0, 1, 2]);
     expect(p.vueHote().plateau?.gagnant?.nom).toBe('Bob'); // Alice a fini le tour, mais Bob a le meilleur score
+  });
+});
+
+describe('plateau : cases spéciales', () => {
+  /** plateau manuel : la case 3 porte le type voulu, les autres sont vides */
+  function quizSpecial(type: TypeCase, extra: Partial<CasePlateau> = {}, objectif: 'arrivee' | 'points' | 'tours' = 'arrivee') {
+    const pl = plateauParDefaut(12);
+    pl.auto = false;
+    for (let i = 1; i <= 10; i++) pl.cases[i] = { type: 'vide' };
+    pl.cases[3] = { type, difficulte: 'moyen', ...extra };
+    pl.recompenses.moyen.cases = 2;
+    pl.objectif = { ...pl.objectif, type: objectif, points: 99999, tours: 5 };
+    return { ...quiz([q('Q1'), q('Q2'), q('Q3')], 'plateau'), plateau: pl };
+  }
+  function partie(qz: Quiz, n = 3) {
+    const p = new Partie('1', qz, deps());
+    const js = ['Alice', 'Bob', 'Chloé'].slice(0, n).map((nom) => { const r = p.rejoindre(nom); if (!r.ok) throw new Error(); return r.joueur; });
+    p.demarrer();
+    return { p, js };
+  }
+  const score = (p: Partie, id: string) => p.pions().find((x) => x.id === id)!.score;
+
+  it('tout le monde, bonnes réponses : chacun marque, personne n’avance', () => {
+    const { p, js: [a, b, c] } = partie(quizSpecial('tousBonnes'));
+    p.plateauDeplacer(a.id, 3); p.poserQuestionPlateau({});
+    vi.advanceTimersByTime(DUREE_ANNONCE);
+    expect(p.vueHote().plateau?.modeQuestion).toBe('tousBonnes');
+    p.repondre(b.id, p.numero, [0]); vi.advanceTimersByTime(1000);
+    p.repondre(c.id, p.numero, [1]); vi.advanceTimersByTime(1000);
+    p.repondre(a.id, p.numero, [0]);
+    expect(p.phase).toBe('resultats');
+    expect(score(p, a.id)).toBeGreaterThan(0);
+    expect(score(p, b.id)).toBeGreaterThan(0);
+    expect(score(p, c.id)).toBe(0);
+    expect(p.vueHote().plateau?.dernierResultat).toMatchObject({ mode: 'tousBonnes', mouvements: [] });
+  });
+
+  it('tout le monde, le plus rapide : lui seul marque et avance', () => {
+    const { p, js: [a, b, c] } = partie(quizSpecial('tousRapide'));
+    p.plateauDeplacer(a.id, 3); p.poserQuestionPlateau({});
+    vi.advanceTimersByTime(DUREE_ANNONCE);
+    p.repondre(c.id, p.numero, [1]); vi.advanceTimersByTime(500);   // le plus rapide, mais faux
+    p.repondre(b.id, p.numero, [0]); vi.advanceTimersByTime(1000);
+    p.repondre(a.id, p.numero, [0]);
+    expect(p.phase).toBe('resultats');
+    expect(score(p, b.id)).toBeGreaterThan(0);
+    expect(score(p, a.id)).toBe(0);
+    expect(p.vueJoueur(a.id)?.resultat?.points).toBe(0);
+    expect(p.vueHote().plateau?.dernierResultat).toMatchObject({ mode: 'tousRapide', gagnant: b.id, correcte: false, mouvements: [{ pion: b.id, cases: 2 }] });
+  });
+
+  it('duel au hasard : seuls les deux pions répondent, le perdant recule', () => {
+    const qz = quizSpecial('vs');
+    qz.plateau.vsAdversaire = 'hasard';
+    const { p, js: [a] } = partie(qz);
+    p.plateauDeplacer(a.id, 3); p.poserQuestionPlateau({});
+    const adv = p.vueHote().plateau!.adversaire!;
+    expect(adv && adv !== a.id).toBe(true);
+    const autre = p.pions().find((x) => x.id !== a.id && x.id !== adv)!.id;
+    expect(p.vueJoueur(adv)?.plateau?.duel).toEqual({ a: a.id, b: adv });
+    vi.advanceTimersByTime(DUREE_ANNONCE);
+    expect(p.repondre(autre, p.numero, [0])).toBe('pasTonTour');
+    p.repondre(adv, p.numero, [0]); vi.advanceTimersByTime(1000);
+    p.repondre(a.id, p.numero, [0]);   // juste aussi, mais plus lent
+    expect(p.phase).toBe('resultats');
+    expect(score(p, a.id)).toBe(0);
+    expect(score(p, adv)).toBeGreaterThan(0);
+    expect(p.vueHote().plateau?.dernierResultat).toMatchObject({
+      mode: 'vs', gagnant: adv, perdant: a.id, recul: 2, perte: 0,
+      mouvements: [{ pion: adv, cases: 2 }, { pion: a.id, cases: -2 }]
+    });
+  });
+
+  it('duel, objectif points : le perdant perd 1/4 des points du gagnant (jamais sous 0)', () => {
+    const qz = quizSpecial('vs', {}, 'points');
+    qz.plateau.vsAdversaire = 'hasard';
+    const { p, js: [a, b] } = partie(qz, 2);
+    // Alice marque d'abord une question normale
+    p.poserQuestionPlateau({ questionId: p.quiz.questions[0].id });
+    vi.advanceTimersByTime(DUREE_ANNONCE);
+    p.repondre(a.id, p.numero, [0]);
+    p.suivant();
+    const avant = score(p, a.id);
+    p.plateauDeplacer(a.id, 3); p.poserQuestionPlateau({});
+    vi.advanceTimersByTime(DUREE_ANNONCE);
+    p.repondre(b.id, p.numero, [0]);
+    p.repondre(a.id, p.numero, [1]);
+    const gain = score(p, b.id);
+    const r = p.vueHote().plateau!.dernierResultat!;
+    expect(r).toMatchObject({ gagnant: b.id, perdant: a.id, recul: 0, perte: Math.round(gain / 4) });
+    expect(score(p, a.id)).toBe(Math.max(0, avant - Math.round(gain / 4)));
+    expect(r.mouvements).toEqual([{ pion: b.id, cases: 2 }]);
+  });
+
+  it('duel au choix : seul le joueur dont c’est le tour choisit, puis la question part', () => {
+    const { p, js: [a, b, c] } = partie(quizSpecial('vs'));
+    p.plateauDeplacer(a.id, 3); p.poserQuestionPlateau({});
+    expect(p.phase).toBe('plateau');
+    expect(p.vueHote().plateau?.choix).toMatchObject({ type: 'vs', pion: a.id, cibles: [b.id, c.id] });
+    expect(p.vueJoueur(a.id)?.plateau?.choix?.moi).toBe(true);
+    expect(p.vueJoueur(b.id)?.plateau?.choix?.moi).toBe(false);
+    p.plateauCible(c.id, b.id);   // pas son tour : ignoré
+    p.plateauCible(a.id, a.id);   // soi-même : ignoré
+    expect(p.phase).toBe('plateau');
+    p.plateauCible(c.id, a.id);
+    expect(p.phase).toBe('annonce');
+    expect(p.vueHote().plateau?.adversaire).toBe(c.id);
+    expect(p.vueHote().plateau?.choix).toBeNull();
+  });
+
+  it('cible (malus) : l’animateur peut choisir directement', () => {
+    const { p, js: [a, b] } = partie(quizSpecial('cible', { effet: -2 }));
+    p.plateauDeplacer(b.id, 6);
+    p.plateauActif(a.id);
+    p.plateauDeplacer(a.id, 3);
+    p.plateauCible(a.id);   // un malus ne vise pas soi-même
+    expect(p.pions().find((x) => x.id === a.id)!.position).toBe(3);
+    p.plateauCible(b.id);
+    expect(p.pions().find((x) => x.id === b.id)!.position).toBe(4);
+    expect(p.vueHote().plateau?.evenement?.type).toBe('malus');
+  });
+
+  it('cible (bonus), règles auto : tirage au sort si le joueur ne choisit pas', () => {
+    const qz = quizSpecial('cible', { effet: 3 });
+    qz.plateau.auto = true;
+    for (let i = 1; i <= 6; i++) qz.plateau.cases[i] = { type: 'cible', effet: 3 };
+    const { p, js: [a] } = partie(qz, 2);
+    const de = p.plateauDe()!;
+    vi.advanceTimersByTime(1600 + 1300 + de * DUREE_UN_PAS);
+    const ch = p.vueHote().plateau!.choix!;
+    expect(ch).toMatchObject({ type: 'cible', pion: a.id, effet: 3 });
+    expect(ch.cibles).toHaveLength(2);   // un bonus peut être pour soi
+    const avant = p.pions().map((x) => x.position).reduce((s, x) => s + x, 0);
+    vi.advanceTimersByTime(25000);
+    expect(p.vueHote().plateau?.choix).toBeNull();
+    expect(p.pions().map((x) => x.position).reduce((s, x) => s + x, 0)).toBe(avant + 3);
+  });
+});
+
+describe('plateau : mélange des cases (objectif tours)', () => {
+  function quizTours(melanger: boolean) {
+    const pl = plateauParDefaut(12);
+    pl.auto = false;
+    pl.objectif = { type: 'tours', points: 0, tours: 3, arriveeExacte: false };
+    pl.melangerCases = melanger;
+    pl.cases = pl.cases.map((c, i) => (i === 0 || i === 11 ? c : i % 2 ? { type: 'bonus', effet: i } : { type: 'vide' }));
+    return { ...quiz([q('Q1')], 'plateau'), plateau: pl };
+  }
+  const signature = (p: Partie) => p.vueHote().plateau!.cases.map((c) => c.type + (c.effet ?? '')).join(',');
+
+  it('le premier pion qui boucle un tour mélange les cases (départ / fin restent), pas les suivants', () => {
+    const p = new Partie('1', quizTours(true), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer();
+    const avant = signature(p);
+    const types = (s: string) => s.split(',').sort().join(',');
+    p.plateauAller(a.joueur.id, 10);
+    expect(p.vueHote().plateau?.melange).toBeNull();
+    p.plateauAller(a.joueur.id, 1);   // 11 → 0 → 1 : premier tour bouclé
+    const apres = signature(p);
+    expect(p.vueHote().plateau?.melange).toEqual({ id: 1, tour: 1 });
+    expect(apres).not.toBe(avant);
+    expect(types(apres)).toBe(types(avant));   // les mêmes cases, ailleurs
+    expect(p.vueHote().plateau!.cases[0].type).toBe('depart');
+    expect(p.vueHote().plateau!.cases[11].type).toBe('arrivee');
+    expect(p.vueJoueur(b.joueur.id)?.plateau?.melange).toBe(1);
+    p.plateauAller(b.joueur.id, 1);   // Bob boucle aussi son premier tour : pas de nouveau mélange
+    expect(p.vueHote().plateau?.melange?.id).toBe(1);
+    expect(p.vueHote().plateau?.dernierTour).toBe(false);
+    p.plateauAller(a.joueur.id, 0);   // Alice : 2e tour → mélange, et c'est le dernier tour
+    expect(p.vueHote().plateau?.melange).toEqual({ id: 2, tour: 2 });
+    expect(p.vueHote().plateau?.dernierTour).toBe(true);
+  });
+
+  it('option désactivée : rien ne bouge', () => {
+    const p = new Partie('1', quizTours(false), deps());
+    const a = p.rejoindre('Alice'); if (!a.ok) throw new Error();
+    p.demarrer();
+    const avant = signature(p);
+    p.plateauAller(a.joueur.id, 10); p.plateauAller(a.joueur.id, 1);
+    expect(signature(p)).toBe(avant);
+    expect(p.vueHote().plateau?.melange).toBeNull();
   });
 });
 

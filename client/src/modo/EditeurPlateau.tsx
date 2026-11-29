@@ -1,12 +1,12 @@
 // Onglet « Plateau » de l'éditeur : taille, cases (type, question attachée, bonus/malus), équipes, dé.
 import { useState } from 'react';
-import { type Quiz, type TypeCase, type ReglagePlateau, type Difficulte, DIFFICULTES, redimensionnerPlateau, COULEURS_EQUIPES, nouvelId } from '@kapout/shared';
+import { type Quiz, type TypeCase, type ReglagePlateau, type Difficulte, DIFFICULTES, redimensionnerPlateau, COULEURS_EQUIPES, nouvelId, TYPES_CASE, estCaseQuestion } from '@kapout/shared';
 import { T } from '../i18n';
 import { Plateau, Losanges, COULEUR_DIFFICULTE } from '../composants/Plateau';
 import { Icone } from '../composants/Icone';
 
 interface Props { quiz: Quiz; modifier: (f: (q: Quiz) => Quiz) => void }
-const TYPES: TypeCase[] = ['depart', 'question', 'bonus', 'malus', 'vide', 'arrivee'];
+const TYPES: TypeCase[] = TYPES_CASE;
 
 export function EditeurPlateau({ quiz, modifier }: Props) {
   const pl = quiz.plateau!;
@@ -24,7 +24,7 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
         <p className="text-sm font-bold opacity-80">{T.plateauEditeur.cliquerCase}</p>
         <div className="w-full max-w-5xl">
           <Plateau colonnes={pl.colonnes} selection={sel} onCase={setSel} boucle={pl.objectif.type === 'tours'}
-            cases={pl.cases.map((x) => ({ type: x.type, effet: x.effet, libelle: x.libelle, aQuestion: !!x.questionId, difficulte: x.type === 'question' ? x.difficulte || 'moyen' : undefined }))} />
+            cases={pl.cases.map((x) => ({ type: x.type, effet: x.effet, libelle: x.libelle, aQuestion: !!x.questionId, difficulte: estCaseQuestion(x.type) ? x.difficulte || 'moyen' : undefined }))} />
         </div>
       </section>
 
@@ -34,24 +34,38 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
             <div className="mb-2 flex items-center justify-between font-black"><span>{T.plateau.caseN(sel + 1)}</span><button className="text-gray-400" onClick={() => setSel(null)}>✕</button></div>
             <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.typeCase}</label>
             <select className="champ mb-3" disabled={fixe} value={c.type}
-              onChange={(e) => { const t = e.target.value as TypeCase; majCase(sel, { type: t, effet: t === 'bonus' ? Math.abs(c.effet || 2) : t === 'malus' ? -Math.abs(c.effet || 2) : undefined }); }}>
+              onChange={(e) => { const t = e.target.value as TypeCase; majCase(sel, { type: t, effet: t === 'bonus' ? Math.abs(c.effet || 2) : t === 'malus' ? -Math.abs(c.effet || 2) : t === 'cible' ? (c.effet || -2) : undefined }); }}>
               {TYPES.filter((t) => fixe || (t !== 'depart' && t !== 'arrivee')).map((t) => <option key={t} value={t}>{T.plateauEditeur.types[t]}</option>)}
             </select>
-            {(c.type === 'bonus' || c.type === 'malus') && (
+            {T.plateauEditeur.typesAide[c.type] && <p className="-mt-2 mb-3 text-xs font-bold text-gray-400">{T.plateauEditeur.typesAide[c.type]}</p>}
+            {c.type === 'cible' && (
+              <>
+                <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.sens}</label>
+                <div className="mb-3 grid grid-cols-2 gap-1">
+                  {[1, -1].map((s) => (
+                    <button key={s} type="button" onClick={() => majCase(sel, { effet: s * Math.abs(c.effet || 2) })}
+                      className={'border-2 px-1 py-1.5 text-xs font-black ' + (Math.sign(c.effet || -1) === s ? 'border-k-violet bg-k-violet text-white' : 'border-gray-200 text-gray-600')}>
+                      {s > 0 ? T.plateauEditeur.faitAvancer : T.plateauEditeur.faitReculer}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {(c.type === 'bonus' || c.type === 'malus' || c.type === 'cible') && (
               <>
                 <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.effet}</label>
                 <input type="number" min={1} max={20} className="champ mb-3" value={Math.abs(c.effet || 0)}
-                  onChange={(e) => { const v = Math.max(1, Math.min(20, +e.target.value || 1)); majCase(sel, { effet: c.type === 'malus' ? -v : v }); }} />
+                  onChange={(e) => { const v = Math.max(1, Math.min(20, +e.target.value || 1)); majCase(sel, { effet: c.type === 'malus' || (c.type === 'cible' && (c.effet || -1) < 0) ? -v : v }); }} />
               </>
             )}
-            {c.type === 'question' && (
+            {estCaseQuestion(c.type) && (
               <>
                 <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.difficulte}</label>
                 <ChoixDifficulte valeur={c.difficulte || 'moyen'} onChange={(d) => majCase(sel, { difficulte: d })} />
                 <p className="mb-3 mt-1 text-xs font-bold text-gray-400">{T.plateauEditeur.difficulteAide}</p>
               </>
             )}
-            {c.type !== 'vide' && (
+            {c.type !== 'vide' && c.type !== 'cible' && (
               <>
                 <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.question}</label>
                 <select className="champ mb-3" value={c.questionId || ''} onChange={(e) => majCase(sel, { questionId: e.target.value || null })}>
@@ -83,6 +97,10 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
             <label className="mt-2 flex items-center justify-between gap-2 text-sm font-bold">{T.plateauEditeur.toursMax}
               <input type="number" min={1} max={200} className="champ !w-28" value={pl.objectif.tours} onChange={(e) => maj((p) => ({ ...p, objectif: { ...p.objectif, tours: Math.max(1, Math.min(200, +e.target.value || 1)) } }))} /></label>
           )}
+          {pl.objectif.type === 'tours' && (
+            <label className="mt-2 flex items-start gap-2 text-sm font-bold"><input type="checkbox" className="mt-0.5" checked={pl.melangerCases} onChange={(e) => maj((p) => ({ ...p, melangerCases: e.target.checked }))} />
+              {T.plateauEditeur.melangerCases}</label>
+          )}
           <label className="mt-2 flex items-start gap-2 text-sm font-bold"><input type="checkbox" className="mt-0.5" checked={pl.objectif.arriveeExacte} onChange={(e) => maj((p) => ({ ...p, objectif: { ...p.objectif, arriveeExacte: e.target.checked } }))} /> {T.plateauEditeur.exacte}</label>
         </Bloc>
 
@@ -105,7 +123,7 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
           <div className="mt-2 text-xs font-black text-gray-500">{T.plateauEditeur.toutesCases}</div>
           <div className="mt-1 flex gap-1.5">
             {DIFFICULTES.map((d) => (
-              <button key={d} className="btn btn-gris flex-1 !px-1 !py-1 text-xs" onClick={() => maj((p) => ({ ...p, cases: p.cases.map((x) => (x.type === 'question' ? { ...x, difficulte: d } : x)) }))}>{T.difficultes[d]}</button>
+              <button key={d} className="btn btn-gris flex-1 !px-1 !py-1 text-xs" onClick={() => maj((p) => ({ ...p, cases: p.cases.map((x) => (estCaseQuestion(x.type) ? { ...x, difficulte: d } : x)) }))}>{T.difficultes[d]}</button>
             ))}
           </div>
         </Bloc>
@@ -122,7 +140,7 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
         <div className="mb-5 flex flex-col gap-2">
           <button className="btn btn-gris !py-2 text-sm" onClick={() => {
             let k = 0;
-            maj((p) => ({ ...p, cases: p.cases.map((x) => (x.type === 'question' && k < quiz.questions.length ? { ...x, questionId: quiz.questions[k++].id } : x)) }));
+            maj((p) => ({ ...p, cases: p.cases.map((x) => (estCaseQuestion(x.type) && k < quiz.questions.length ? { ...x, questionId: quiz.questions[k++].id } : x)) }));
           }}>{T.plateauEditeur.remplir}</button>
           <button className="btn btn-gris !py-2 text-sm" onClick={() => maj((p) => ({ ...p, cases: p.cases.map((x) => ({ ...x, questionId: null })) }))}>{T.plateauEditeur.vider}</button>
         </div>
@@ -138,11 +156,12 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
               <input type="number" min={2} max={20} className="champ !w-20" value={pl.de.faces} onChange={(e) => maj((p) => ({ ...p, de: { ...p.de, faces: Math.max(2, Math.min(20, +e.target.value || 6)) } }))} /></label>
           )}
         </Bloc>
-        <Bloc titre={T.plateauEditeur.quiRepond}>
-          <select className="champ" value={pl.quiRepond} onChange={(e) => maj((p) => ({ ...p, quiRepond: e.target.value as 'actif' | 'tous' }))}>
-            <option value="actif">{T.plateau.actifRepond}</option>
-            <option value="tous">{T.plateau.tousRepondent}</option>
+        <Bloc titre={T.plateauEditeur.vsAdversaire}>
+          <select className="champ" value={pl.vsAdversaire} onChange={(e) => maj((p) => ({ ...p, vsAdversaire: e.target.value as 'choix' | 'hasard' }))}>
+            <option value="choix">{T.plateauEditeur.vsChoix}</option>
+            <option value="hasard">{T.plateauEditeur.vsHasard}</option>
           </select>
+          <p className="mt-1 text-xs font-bold text-gray-400">{T.plateauEditeur.vsRecul}</p>
         </Bloc>
         <Bloc titre={T.plateauEditeur.equipes}>
           <label className="mb-1 flex items-center gap-2 font-bold"><input type="checkbox" checked={pl.equipes.actif} onChange={(e) => maj((p) => ({ ...p, equipes: { ...p.equipes, actif: e.target.checked } }))} /> {T.plateauEditeur.equipes}</label>

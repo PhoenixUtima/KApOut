@@ -6,6 +6,7 @@ import { BandeauQuestion, BlocsReponses } from './Question';
 import { revelation } from '../lib/sons';
 import type { PropsEcran } from './Ecran';
 import { RevelationBlindTest } from './BlindTest';
+import { BandeauResultatPlateau } from './ResultatPlateau';
 
 export function Resultats(p: PropsEcran) {
   if (p.vue.question?.type === 'blindtest' && p.vue.question.blindtest) return <RevelationBlindTest {...p} />;
@@ -17,19 +18,10 @@ function ResultatsClassiques({ vue, son }: PropsEcran) {
   const s = vue.stats;
   const c = vue.correction;
   useEffect(() => { if (son) revelation(); }, [son]);
-  const pl = vue.plateau;
-  const pionRes = pl?.dernierResultat ? pl.pions.find((p) => p.id === pl.dernierResultat!.pion) : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <BandeauQuestion q={q} petit />
-      {pionRes && pl?.dernierResultat?.correcte != null && (
-        <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', delay: 0.4 }}
-          className={'mx-auto mt-[2vmin] rounded-xl px-6 py-2 text-[3.4vmin] font-black shadow-lg ' + (pl.dernierResultat.correcte ? 'bg-[#66bf39]' : 'bg-[#ff3355]')}>
-          <span className="mr-3 inline-block h-[3vmin] w-[3vmin] rounded-full border-2 border-white align-middle" style={{ background: pionRes.couleur }} />
-          {pionRes.nom} : {pl.dernierResultat.correcte ? T.plateau.bonne : T.plateau.mauvaise}
-          {pl.dernierResultat.correcte && pl.dernierResultat.cases > 0 ? <span className="ml-3 text-[2.4vmin] opacity-90">· {T.plateau.recompense(pl.dernierResultat.cases)}</span> : null}
-        </motion.div>
-      )}
+      <BandeauResultatPlateau vue={vue} />
       <div className="flex min-h-0 flex-1 items-center justify-center px-[4vmin] py-[2vmin]">
         {s && (q.type === 'quiz' || q.type === 'vraifaux' || q.type === 'sondage') && s.repartition && (
           <Histogramme repartition={s.repartition} bonnes={c?.bonnes} type={q.type} />

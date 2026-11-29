@@ -1,7 +1,8 @@
 // Mode jeu de plateau : le plateau, les pions, l'objectif, et (dans l'appli) les commandes du modérateur.
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { caseApresDeplacement } from '@kapout/shared';
+import { caseApresDeplacement, estCaseQuestion } from '@kapout/shared';
+import { useRestant } from '../lib/horloge';
 import { T } from '../i18n';
 import { Plateau, Losanges } from '../composants/Plateau';
 import { Pion } from '../composants/Pion';
@@ -65,9 +66,31 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
   };
   const texteObjectif = o.type === 'arrivee' ? T.plateau.objectifs.arrivee : o.type === 'points' ? T.plateau.objectifs.points(o.points) : T.plateau.objectifs.tours(o.tours);
   const toursMax = Math.max(0, ...pl.pions.map((p) => p.tours));
+  // les cases viennent de changer de place : bandeau quelques secondes (pas au chargement de l'écran)
+  const [melangeVu, setMelangeVu] = useState(pl.melange?.id ?? 0);
+  const melangeAff = pl.melange && pl.melange.id !== melangeVu ? pl.melange : null;
+  useEffect(() => {
+    if (!melangeAff) return;
+    if (son) sons.swoosh();
+    const t = setTimeout(() => setMelangeVu(melangeAff.id), 2600);
+    return () => clearTimeout(t);
+  }, [melangeAff?.id]); // eslint-disable-line
   const classes = [...pl.pions].sort((a, b) => (pl.gagnant ? (b.id === pl.gagnant.id ? 1 : 0) - (a.id === pl.gagnant.id ? 1 : 0) : 0)
     || (o.type === 'arrivee' ? b.position - a.position || b.score - a.score : b.score - a.score || b.position - a.position));
   const res = pl.dernierResultat && pl.dernierResultat.pion === pl.actif ? pl.dernierResultat : null;
+  /** déplacement d'un pion quelconque (récompense, recul d'un duel) : en avant case par case, en arrière d'un coup */
+  const bougerPion = (id: string, cases: number) => {
+    const p = pl.pions.find((x) => x.id === id);
+    if (!p || !controles) return;
+    if (cases > 0) socket.emit('hote:plateauAller', { pionId: id, position: caseApresDeplacement(p.position, cases, nb, o.arriveeExacte, boucle) });
+    else socket.emit('hote:plateauDeplacer', { pionId: id, position: Math.max(0, p.position + cases) });
+  };
+  // case cible / VS : le choix en attente (ou, sans règles automatiques, l'animateur choisit directement)
+  const ch = pl.choix;
+  const restantChoix = useRestant(ch?.fin ?? null);
+  const choixManuel = !ch && !pl.auto && controles && actif && caseActive && (caseActive.type === 'cible' || caseActive.type === 'vs')
+    ? pl.pions.filter((p) => (caseActive.type === 'cible' && (caseActive.effet || 0) > 0) || p.id !== actif.id) : null;
+  const pionsChoix = ch ? pl.pions.filter((p) => ch.cibles.includes(p.id)) : choixManuel;
   const montrerGagnant = pl.gagnant && gagnantVu !== pl.gagnant.id;
 
   return (
@@ -75,7 +98,7 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center">
         <div className="w-full" style={{ maxWidth: `calc((100vh - 8vmin) * ${pl.colonnes} / ${Math.ceil(nb / pl.colonnes)})` }}>
           <div className="plateau-socle p-[1.4vmin]">
-            <Plateau colonnes={pl.colonnes} cases={pl.cases} pions={pl.pions} actif={pl.actif} boucle={boucle}
+            <Plateau colonnes={pl.colonnes} cases={pl.cases} pions={pl.pions} actif={pl.actif} boucle={boucle} dernierTour={pl.dernierTour} melange={pl.melange?.id}
               onCaseDouble={controles ? aller : undefined} onPion={controles ? (id) => socket.emit('hote:plateauActif', id) : undefined} />
           </div>
         </div>
@@ -99,11 +122,36 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
               <div className="truncate text-[3.2vmin] font-black leading-none texte-ombre">{actif.nom}</div>
               <div className="mt-1 flex items-center gap-2 text-[1.7vmin] font-bold">
                 {T.plateau.caseN(actif.position + 1)} / {nb}{boucle ? ` · ${T.plateau.toursFaits(actif.tours)}` : ''}
-                {caseActive?.type === 'question' && caseActive.difficulte && <span className="bg-white/90 px-1.5 py-0.5"><Losanges d={caseActive.difficulte} taille="0.65em" /></span>}
+                {estCaseQuestion(caseActive?.type) && caseActive!.difficulte && <span className="bg-white/90 px-1.5 py-0.5"><Losanges d={caseActive!.difficulte!} taille="0.65em" /></span>}
               </div>
             </div>
           </motion.div>
         )}
+
+        {(ch || pionsChoix?.length) && actif ? (
+          <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="panneau-couleur flex flex-col gap-2 p-3" style={{ ['--c' as any]: (ch?.type ?? caseActive?.type) === 'vs' ? '#ef7a1a' : '#8e3fd6' }}>
+            {ch && (
+              <div className="text-[2.2vmin] font-black leading-tight texte-ombre">
+                {ch.type === 'vs' ? T.plateau.choixVs(actif.nom) : T.plateau.choixCible(actif.nom, ch.effet || 0)}
+                {restantChoix != null && <div className="text-[1.6vmin] font-bold opacity-90">{T.plateau.tirage(Math.ceil(restantChoix / 1000))}</div>}
+              </div>
+            )}
+            {controles && pionsChoix && pionsChoix.length > 0 && (
+              <>
+                <div className="text-xs font-bold opacity-90">
+                  {ch ? T.plateau.choisirPlace : caseActive?.type === 'vs' ? T.plateau.choisirAdversaire : T.plateau.donnerCible(caseActive?.effet || 0)}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {pionsChoix.map((p) => (
+                    <button key={p.id} className="btn btn-blanc flex items-center gap-1.5 !px-2 !py-1.5 text-sm" onClick={() => socket.emit('hote:plateauCible', p.id)}>
+                      <Pion couleur={p.couleur} forme={p.forme} className="h-5 w-auto" /> {p.nom}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </motion.div>
+        ) : null}
 
         {pl.de.actif && (
           <div className="panneau-sombre flex items-center gap-3 p-3">
@@ -131,11 +179,14 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
 
         {controles && actif && (
           <div className="panneau-sombre flex flex-col gap-2 p-3">
-            {!pl.auto && res?.correcte && res.cases > 0 && (
-              <motion.button initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="btn btn-vert !py-2.5 text-sm" onClick={() => avancer(res.cases)}>
-                <Losanges d={res.difficulte} taille="0.6em" plein="#fff" vide="rgba(255,255,255,.3)" /> {T.plateau.recompense(res.cases)}
-              </motion.button>
-            )}
+            {!pl.auto && res && res.mouvements.map((m, k) => {
+              const p = pl.pions.find((x) => x.id === m.pion);
+              return p && (
+                <motion.button key={k} initial={{ scale: 0.9 }} animate={{ scale: 1 }} className={'btn !py-2.5 text-sm ' + (m.cases > 0 ? 'btn-vert' : 'btn-rouge')} onClick={() => bougerPion(m.pion, m.cases)}>
+                  <Losanges d={res.difficulte} taille="0.6em" plein="#fff" vide="rgba(255,255,255,.3)" /> {T.plateau.deplacerPion(p.nom, m.cases)}
+                </motion.button>
+              );
+            })}
             <div className="flex gap-2">
               <button className="btn btn-noir flex-1 !py-2" title={T.plateau.reculer} onClick={() => deplacer(actif.position - 1)}>−1</button>
               <button className="btn btn-noir flex-1 !py-2" title={T.plateau.avancer1} onClick={() => deplacer(actif.position + 1)}>+1</button>
@@ -166,8 +217,18 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
           ))}
           {!pl.pions.length && <p className="text-sm opacity-70">{T.ecran.personne}</p>}
         </div>
-        <p className="text-center text-xs font-bold opacity-60">{pl.quiRepond === 'tous' ? T.plateau.tousRepondent : T.plateau.actifRepond}</p>
+        {caseActive && T.plateauEditeur.typesAide[caseActive.type] && <p className="text-center text-xs font-bold opacity-60">{T.plateauEditeur.types[caseActive.type]} : {T.plateauEditeur.typesAide[caseActive.type]}</p>}
       </div>
+
+      <AnimatePresence>
+        {melangeAff && (
+          <motion.div key={'m' + melangeAff.id} initial={{ scale: 0.4, opacity: 0, rotate: -6 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} exit={{ opacity: 0, y: -20 }}
+            className="pointer-events-none absolute left-1/2 top-[30%] z-30 -translate-x-1/2 panneau-couleur px-[4vmin] py-[2vmin] text-center" style={{ ['--c' as any]: '#2d9cdb' }}>
+            <div className="text-[4.5vmin] font-black leading-tight texte-ombre">{T.plateau.melangeCases}</div>
+            <div className="text-[2.2vmin] font-bold opacity-90">{T.plateau.melangeTour(melangeAff.tour)}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* objectif atteint */}
       <AnimatePresence>

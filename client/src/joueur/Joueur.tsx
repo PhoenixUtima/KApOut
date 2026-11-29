@@ -201,7 +201,7 @@ function ContenuPhase({ vue, onQuitter }: { vue: VueJoueur; onQuitter: () => voi
       if (!q.peutRepondre && !vue.aRepondu) return <Centre><p className="text-2xl font-black">{T.joueur.pasTonTour(q.pourQui)}</p><p className="mt-3 font-bold opacity-80">{T.joueur.regardeEcran}</p></Centre>;
       if (q.type === 'blindtest' && vue.buzz) return <><ChronoJoueur vue={vue} /><Buzz key={q.index} vue={vue} /></>;
       if (vue.aRepondu) return <Attente />;
-      return <>{q.type === 'blindtest' && <ChronoJoueur vue={vue} />}<Saisie key={q.index} vue={vue} /></>;
+      return <><BandeauDuel vue={vue} />{q.type === 'blindtest' && <ChronoJoueur vue={vue} />}<Saisie key={q.index} vue={vue} /></>;
     case 'resultats': case 'classement':
       return <Resultat vue={vue} />;
     case 'podium': case 'fin':
@@ -388,6 +388,39 @@ function ChoixPion({ forme }: { forme: FormePion }) {
   );
 }
 
+/** duel : rappel de l'adversaire au-dessus de la saisie */
+function BandeauDuel({ vue }: { vue: VueJoueur }) {
+  const p = vue.plateau;
+  const d = p?.duel;
+  if (!p || !d || !p.monPion || (p.monPion !== d.a && p.monPion !== d.b)) return null;
+  const adv = p.pions.find((x) => x.id === (p.monPion === d.a ? d.b : d.a));
+  return adv ? <p className="shrink-0 bg-[#ef7a1a] px-3 py-1.5 text-center text-sm font-black text-white">{T.plateau.tonDuel(adv.nom)}</p> : null;
+}
+
+/** case cible / VS : le joueur dont c'est le tour choisit le pion visé (les autres voient qu'il choisit) */
+function ChoixCible({ vue }: { vue: VueJoueur }) {
+  const socket = useMemo(() => socketJoueur(), []);
+  const p = vue.plateau!;
+  const ch = p.choix!;
+  const restant = useRestant(ch.fin);
+  if (!ch.moi) return <p className="mt-3 bg-black/25 px-4 py-2 font-black">{T.plateau.attenteChoix(ch.nomPion)}</p>;
+  return (
+    <motion.div initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="mt-4 w-full max-w-sm p-3" style={{ background: ch.type === 'vs' ? '#ef7a1a' : '#8e3fd6' }}>
+      <p className="text-xl font-black texte-ombre">{ch.type === 'vs' ? T.plateau.aToiVs : T.plateau.aToiCible(ch.effet || 0)}</p>
+      {restant != null && <p className="text-sm font-bold opacity-90">{T.plateau.tirage(Math.ceil(restant / 1000))}</p>}
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {p.pions.filter((x) => ch.cibles.includes(x.id)).map((x) => (
+          <button key={x.id} type="button" onClick={() => socket.emit('joueur:plateauCible', x.id)}
+            className="flex items-center gap-2 bg-white px-2 py-2 text-left text-sm font-black text-[#2a0a5c] shadow-[0_4px_0_rgba(0,0,0,.3)] active:translate-y-[2px]">
+            <Pion couleur={x.couleur} forme={x.forme} className="h-7 w-auto shrink-0" />
+            <span className="truncate">{x.nom}{x.id === p.monPion ? ` (${T.plateau.toi})` : ''}</span>
+          </button>
+        ))}
+      </div>
+    </motion.div>
+  );
+}
+
 function EcranPlateau({ vue }: { vue: VueJoueur }) {
   const p = vue.plateau;
   const r = vue.resultat;
@@ -395,6 +428,7 @@ function EcranPlateau({ vue }: { vue: VueJoueur }) {
   return (
     <div className="defile flex flex-1 flex-col items-center overflow-auto px-3 py-4 text-center">
       {p?.gagnant && <p className="mb-4 bg-[#ffcc1f] px-4 py-2 text-2xl font-black text-[#2a0a5c]">{T.plateau.gagnant(p.gagnant)}</p>}
+      {p?.choix && <ChoixCible vue={vue} />}
       {p?.actif ? (
         <motion.p initial={{ scale: 0.5 }} animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.6 }} className="text-4xl font-black texte-ombre">{T.joueur.tonTour}</motion.p>
       ) : (
@@ -405,7 +439,7 @@ function EcranPlateau({ vue }: { vue: VueJoueur }) {
           <p className="mt-2 font-black opacity-90">{T.joueur.caseActuelle(p.position + 1, p.nbCases)}</p>
           {/* le plateau en petit : où en est tout le monde (son pion est repéré par une flèche) */}
           <div className="plateau-socle mt-3 w-full max-w-md p-1.5">
-            <Plateau colonnes={p.colonnes} cases={p.cases} pions={p.pions} actif={p.actifId} moi={p.monPion} boucle={p.boucle} />
+            <Plateau colonnes={p.colonnes} cases={p.cases} pions={p.pions} actif={p.actifId} moi={p.monPion} boucle={p.boucle} dernierTour={p.dernierTour} melange={p.melange} />
           </div>
         </>
       )}

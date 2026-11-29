@@ -267,8 +267,9 @@ try {
   // ---------- partie plateau ----------
   console.log('\nPartie jeu de plateau (équipes)');
   qz.mode = 'plateau';
-  qz.plateau = { colonnes: 6, cases: Array.from({ length: 12 }, (_, i) => ({ type: i === 0 ? 'depart' : i === 11 ? 'arrivee' : i === 3 ? 'bonus' : 'question', questionId: i === 2 ? 'q1' : null, effet: i === 3 ? 2 : undefined })),
-    equipes: { actif: true, liste: [{ id: 'e1', nom: 'Rouges', couleur: '#e21b3c' }, { id: 'e2', nom: 'Bleus', couleur: '#1368ce' }] }, de: { actif: true, faces: 6 }, quiRepond: 'actif', auto: false };
+  const SPECIALES = { 3: 'bonus', 5: 'vs', 6: 'cible', 7: 'tousRapide', 8: 'tousBonnes' };
+  qz.plateau = { colonnes: 6, cases: Array.from({ length: 12 }, (_, i) => ({ type: i === 0 ? 'depart' : i === 11 ? 'arrivee' : SPECIALES[i] || 'question', questionId: i === 2 || i === 5 ? 'q1' : i === 8 ? 'q2' : null, effet: i === 3 ? 2 : i === 6 ? -2 : undefined })),
+    equipes: { actif: true, liste: [{ id: 'e1', nom: 'Rouges', couleur: '#e21b3c' }, { id: 'e2', nom: 'Bleus', couleur: '#1368ce' }] }, de: { actif: true, faces: 6 }, vsAdversaire: 'choix', auto: false };
   await api('/quiz/' + qz.id, { methode: 'PUT', corps: qz });
   const r2 = await hote.emitWithAck('hote:creer', { quizId: qz.id });
   hote.emit('hote:options', { reponsesAleatoires: false });   // les joueurs simulés répondent selon l'ordre saisi
@@ -308,6 +309,50 @@ try {
   hote.emit('hote:plateauTourSuivant');
   await attendre(200);
   ok(vue.plateau.actif !== actif, 'tour suivant : l’autre équipe a la main');
+
+  // cases spéciales (l'équipe e1 = joueurs pairs)
+  const actif2 = vue.plateau.actif;
+  const autre = actif2 === 'e1' ? 'e2' : 'e1';
+  const de1 = (pion) => eq.filter((_, i) => (i % 2 ? 'e2' : 'e1') === pion);
+  hote.emit('hote:plateauDeplacer', { pionId: actif2, position: 5 });
+  await attendre(150);
+  hote.emit('hote:plateauQuestion', {});
+  await attendre(250);
+  ok(vue.phase === 'plateau' && vue.plateau.choix?.type === 'vs', 'case VS : on attend le choix de l’adversaire');
+  ok(de1(actif2).every((j) => j.vue.plateau?.choix?.moi) && de1(autre).every((j) => j.vue.plateau?.choix && !j.vue.plateau.choix.moi), 'VS : seuls les téléphones de l’équipe active peuvent choisir');
+  de1(autre)[0].s.emit('joueur:plateauCible', actif2);      // pas leur tour : ignoré
+  await attendre(150);
+  ok(vue.phase === 'plateau', 'VS : choix d’une autre équipe ignoré');
+  de1(actif2)[0].s.emit('joueur:plateauCible', autre);
+  await attendrePhase(['reponses'], 8000);
+  ok(vue.plateau.modeQuestion === 'vs' && vue.plateau.adversaire === autre, 'VS : duel lancé depuis le téléphone');
+  ok(eq.every((j) => j.vue.question?.peutRepondre), 'VS : les deux équipes répondent');
+  await Promise.all(de1(actif2).map((j) => j.s.emitWithAck('joueur:repondre', { index: j.vue.question.index, reponse: bonne[qz.questions.find((x) => x.texte === vue.question.texte).id] })));
+  await attendre(200);
+  await Promise.all(de1(autre).map((j) => j.s.emitWithAck('joueur:repondre', { index: j.vue.question.index, reponse: bonne[qz.questions.find((x) => x.texte === vue.question.texte).id] })));
+  await attendrePhase(['resultats'], 5000);
+  const rv = vue.plateau.dernierResultat;
+  ok(rv?.mode === 'vs' && (rv.gagnant === actif2 || rv.correcte === null), 'VS : le plus rapide gagne le duel (' + JSON.stringify({ g: rv?.gagnant, p: rv?.perdant, recul: rv?.recul }) + ')');
+  hote.emit('hote:suivant');
+  await attendrePhase(['plateau']);
+
+  const posAutre = vue.plateau.pions.find((p) => p.id === autre).position;
+  hote.emit('hote:plateauDeplacer', { pionId: actif2, position: 6 });
+  await attendre(150);
+  hote.emit('hote:plateauCible', autre);
+  await attendre(200);
+  ok(vue.plateau.pions.find((p) => p.id === autre).position === Math.max(0, posAutre - 2), 'case cible : l’animateur donne le malus à l’autre équipe');
+
+  hote.emit('hote:plateauDeplacer', { pionId: actif2, position: 8 });
+  await attendre(150);
+  hote.emit('hote:plateauQuestion', {});
+  await attendrePhase(['reponses'], 8000);
+  ok(vue.plateau.modeQuestion === 'tousBonnes' && eq.every((j) => j.vue.question?.peutRepondre), 'case « tout le monde » : tous les joueurs répondent');
+  await Promise.all(eq.map((j) => j.s.emitWithAck('joueur:repondre', { index: j.vue.question.index, reponse: bonne[qz.questions.find((x) => x.texte === vue.question.texte).id] })));
+  await attendrePhase(['resultats'], 5000);
+  ok(vue.plateau.dernierResultat?.mode === 'tousBonnes' && vue.plateau.dernierResultat.mouvements.length === 0, 'tout le monde (bonnes réponses) : personne n’avance');
+  hote.emit('hote:suivant');
+  await attendrePhase(['plateau']);
   hote.emit('hote:plateauDeplacer', { pionId: vue.plateau.actif, position: 11 });
   await attendre(200);
   ok(vue.plateau.gagnant?.id === vue.plateau.actif, 'objectif atteint : ' + vue.plateau.gagnant?.nom + ' gagne');

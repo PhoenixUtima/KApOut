@@ -362,6 +362,11 @@ export function creerServeur(ctx: Contexte) {
       if (p && socket.data.role === 'joueur' && socket.data.joueurId) p.choisirPion(socket.data.joueurId, forme);
     });
 
+    socket.on('joueur:plateauCible', (pionId) => {
+      const p = partieDuSocket();
+      if (p && socket.data.role === 'joueur' && socket.data.joueurId) p.plateauCible(String(pionId), socket.data.joueurId);
+    });
+
     socket.on('joueur:quitter', () => {
       const p = partieDuSocket();
       if (p && socket.data.joueurId) { socket.leave(salleJoueur(p.pin, socket.data.joueurId)); p.quitter(socket.data.joueurId); }
@@ -448,7 +453,8 @@ export function creerServeur(ctx: Contexte) {
     });
     socket.on('hote:plateauAller', (d) => partieDuSocket()?.plateauAller(String(d?.pionId), Number(d?.position)));
     socket.on('hote:plateauDeplacer', (d) => partieDuSocket()?.plateauDeplacer(String(d?.pionId), Number(d?.position)));
-    socket.on('hote:plateauQuestion', (d) => partieDuSocket()?.poserQuestionPlateau(d || {}));
+    socket.on('hote:plateauQuestion', (d) => partieDuSocket()?.poserQuestionPlateau({ questionId: typeof d?.questionId === 'string' ? d.questionId : null }));
+    socket.on('hote:plateauCible', (id) => partieDuSocket()?.plateauCible(String(id)));
   });
 
   function fermerPartie(p: Partie) {

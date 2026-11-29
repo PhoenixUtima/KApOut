@@ -100,7 +100,17 @@ export interface Question {
 
 /* ---------------- mode jeu de plateau ---------------- */
 
-export type TypeCase = 'depart' | 'question' | 'bonus' | 'malus' | 'vide' | 'arrivee';
+/**
+ * question = case « joueur par joueur » (seul le pion dont c'est le tour répond) · cible = bonus / malus que le joueur
+ * applique à un pion de son choix · vs = duel contre un autre pion · tousRapide = tout le monde répond, seul le plus
+ * rapide à bien répondre gagne · tousBonnes = tout le monde répond, toutes les bonnes réponses gagnent les points (pas d'avance)
+ * (une version plus ancienne lit les types inconnus comme des cases question)
+ */
+export type TypeCase = 'depart' | 'question' | 'bonus' | 'malus' | 'vide' | 'arrivee' | 'cible' | 'vs' | 'tousRapide' | 'tousBonnes';
+export const TYPES_CASE: TypeCase[] = ['depart', 'question', 'bonus', 'malus', 'cible', 'vs', 'tousRapide', 'tousBonnes', 'vide', 'arrivee'];
+/** cases qui posent une question (elles ont une difficulté) */
+export const CASES_QUESTION: TypeCase[] = ['question', 'vs', 'tousRapide', 'tousBonnes'];
+export const estCaseQuestion = (t: TypeCase | undefined) => !!t && CASES_QUESTION.includes(t);
 export type Difficulte = 'facile' | 'moyen' | 'difficile';
 export const DIFFICULTES: Difficulte[] = ['facile', 'moyen', 'difficile'];
 
@@ -108,10 +118,10 @@ export interface CasePlateau {
   type: TypeCase;
   /** question attachée (id) ; vide = question au hasard parmi celles pas encore posées */
   questionId?: string | null;
-  /** bonus / malus : nombre de cases à avancer (+) ou reculer (-) */
+  /** bonus / malus / cible : nombre de cases à avancer (+) ou reculer (-) */
   effet?: number;
   libelle?: string;
-  /** case question : difficulté (multiplie les points, fait avancer plus ou moins) — « moyen » par défaut */
+  /** case qui pose une question : difficulté (multiplie les points, fait avancer plus ou moins) — « moyen » par défaut */
   difficulte?: Difficulte;
 }
 
@@ -127,8 +137,10 @@ export interface ReglagePlateau {
   cases: CasePlateau[];        // la taille du plateau = cases.length
   equipes: { actif: boolean; liste: Equipe[] };
   de: { actif: boolean; faces: number };
-  /** qui répond à la question d'une case : le pion dont c'est le tour, ou tout le monde */
-  quiRepond: 'actif' | 'tous';
+  /** case VS : l'adversaire est choisi par le joueur (sur son téléphone) ou tiré au hasard */
+  vsAdversaire: 'choix' | 'hasard';
+  /** objectif « tours » : les cases (hors départ / arrivée) changent de place chaque fois qu'un pion est le premier à boucler un tour */
+  melangerCases: boolean;
   /** condition de victoire */
   objectif: ObjectifPlateau;
   /** récompense d'une bonne réponse selon la difficulté de la case */

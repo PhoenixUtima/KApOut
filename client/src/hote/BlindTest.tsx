@@ -9,6 +9,7 @@ import { LecteurExtrait } from '../composants/LecteurExtrait';
 import { Icone } from '../composants/Icone';
 import { BandeauQuestion, BlocsReponses } from './Question';
 import { CompteARebours, type PropsEcran } from './Ecran';
+import { BandeauResultatPlateau } from './ResultatPlateau';
 
 const VIDE: EtatBlindTestHote = { lecture: 0, file: [], refuses: [], gagnant: null, main: false, restant: null, pauseAudio: true };
 
@@ -127,6 +128,7 @@ export function RevelationBlindTest({ vue, son }: PropsEcran) {
   const dv = aDeviner(b.deviner);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <BandeauResultatPlateau vue={vue} />
       <div className="flex min-h-0 flex-1 items-center justify-center gap-[4vmin] px-[4vmin] py-[3vmin]">
         <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex h-full min-w-0 max-w-[60%] flex-[1.4] items-center justify-center">
           <LecteurExtrait source={b.source} debut={b.debut} duree={b.duree} lecture={bt.lecture} joue={!vue.pause} son={son} video image={image} cle={`${vue.pin}:${q.index}`} reprendre

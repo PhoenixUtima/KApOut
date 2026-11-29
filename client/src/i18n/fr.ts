@@ -126,13 +126,37 @@ export const fr = {
     bonne: 'Bonne réponse !', mauvaise: 'Mauvaise réponse', depart: 'Départ', arrivee: 'Arrivée',
     bonus: (n: number) => `Bonus : avancer de ${n}`, malus: (n: number) => `Malus : reculer de ${-n}`, vide: 'Case libre',
     appliquer: 'Appliquer', reculer: 'Reculer d’une case', avancer1: 'Avancer d’une case', arrive: 'est arrivé(e) !',
-    caseN: (n: number) => `Case ${n}`, tousRepondent: 'Tout le monde répond', actifRepond: 'Seul le pion actif répond',
+    caseN: (n: number) => `Case ${n}`,
     objectif: 'Objectif', objectifs: { arrivee: 'Premier à l’arrivée', points: (n: number) => `Premier à ${n.toLocaleString('fr-FR')} pts`, tours: (n: number) => `Meilleur score quand un pion a fait ${n} tour${n > 1 ? 's' : ''} de plateau` },
     exacte: 'arrivée exacte', tourN: (n: number, max?: number) => max ? `Tour ${Math.min(n, max)} / ${max}` : `Tour ${n}`,
     gagne: 'remporte la partie !', voirPodium: 'Voir le podium', continuer: 'Continuer à jouer',
     recompense: (n: number) => `Récompense : avancer de ${n}`, espace: 'Espace',
     reglesAuto: 'Règles automatiques : dé → la case décide (question, bonus, malus) → joueur suivant. Les boutons ci-dessous permettent de corriger à la main.', points: (x: number) => `points ×${x.toLocaleString('fr-FR')}`,
-    difficulte: 'Difficulté', gagnant: (n: string) => `${n} a gagné !`
+    difficulte: 'Difficulté', gagnant: (n: string) => `${n} a gagné !`,
+    // cases spéciales
+    choixCible: (nom: string, effet: number) => effet > 0 ? `${nom} choisit qui avance de ${effet}` : `${nom} choisit qui recule de ${-effet}`,
+    choixVs: (nom: string) => `${nom} choisit son adversaire`,
+    choisirPlace: 'Choisir à sa place :', tirage: (s: number) => `Tirage au sort dans ${s} s`,
+    donnerCible: (effet: number) => effet > 0 ? `Donner le bonus (+${effet}) à :` : `Donner le malus (${effet}) à :`,
+    choisirAdversaire: 'Choisir l’adversaire :',
+    duel: (a: string, b: string) => `Duel : ${a} contre ${b}`,
+    modes: {
+      actif: 'Seul le pion actif répond', vs: 'Duel', tousRapide: 'Tout le monde répond : le plus rapide gagne',
+      tousBonnes: 'Tout le monde répond : chaque bonne réponse marque (personne n’avance)'
+    } as Record<string, string>,
+    gagneDuel: (n: string) => `${n} gagne le duel !`, personneDuel: 'Personne ne gagne le duel',
+    plusRapide: (n: string) => `${n} a été le plus rapide !`, personneRapide: 'Personne n’a trouvé',
+    tousBonnesRes: 'Chaque bonne réponse marque des points',
+    penalite: (n: string, recul: number, perte: number) => `${n} : ${[recul ? `recule de ${recul}` : '', perte ? `−${perte.toLocaleString('fr-FR')} pts` : ''].filter(Boolean).join(' · ')}`,
+    deplacerPion: (n: string, cases: number) => cases > 0 ? `${n} : avancer de ${cases}` : `${n} : reculer de ${-cases}`,
+    // téléphone
+    aToiCible: (effet: number) => effet > 0 ? `Bonus : qui avance de ${effet} ?` : `Malus : qui recule de ${-effet} ?`,
+    aToiVs: 'Duel ! Choisis ton adversaire', toi: 'toi',
+    attenteChoix: (nom: string) => `${nom} est en train de choisir…`,
+    tonDuel: (adv: string) => `Duel contre ${adv} : le plus rapide gagne !`,
+    // objectif « tours »
+    finTour: 'Fin du tour : on repart du départ', dernierTour: 'Dernier tour !',
+    melangeCases: 'Les cases changent de place !', melangeTour: (n: number) => `Un pion a bouclé ${n} tour${n > 1 ? 's' : ''}`
   },
   difficultes: { facile: 'Facile', moyen: 'Moyenne', difficile: 'Difficile' },
 
@@ -180,7 +204,7 @@ export const fr = {
     hasard: 'Au hasard (parmi les questions pas encore posées)', effet: 'Nombre de cases', libelle: 'Texte (facultatif)',
     equipes: 'Jouer en équipes', equipesAide: 'Un pion par équipe. Les joueurs choisissent leur équipe en arrivant.',
     regles: 'Déroulement', auto: 'Règles de base automatiques', autoAide: 'Lancer le dé → le pion avance → question, bonus ou malus selon la case → joueur suivant. Décoche pour tout piloter à la main.',
-    ajouterEquipe: 'Ajouter une équipe', de: 'Dé virtuel', faces: 'Faces du dé', quiRepond: 'Qui répond à la question d’une case ?',
+    ajouterEquipe: 'Ajouter une équipe', de: 'Dé virtuel', faces: 'Faces du dé',
     remplir: 'Attacher les questions dans l’ordre', vider: 'Détacher toutes les questions',
     cliquerCase: 'Clique sur une case pour la régler',
     difficulte: 'Difficulté de la case', difficulteAide: 'Sans question attachée, la case pioche d’abord parmi les questions de ce niveau.',
@@ -189,7 +213,21 @@ export const fr = {
     recompenses: 'Récompense d’une bonne réponse', multiplicateur: 'Points ×', casesGagnees: 'Cases +',
     recompensesAide: 'Les points de la question sont multipliés selon la difficulté de la case. « Cases + » fait avancer le pion d’autant (0 par défaut : pas d’avance).',
     toutesCases: 'Mettre toutes les cases question en :', difficulteQuestion: 'Difficulté (jeu de plateau)',
-    types: { depart: 'Départ', question: 'Question', bonus: 'Bonus', malus: 'Malus', vide: 'Case libre', arrivee: 'Arrivée' }
+    types: {
+      depart: 'Départ', question: 'Question (joueur par joueur)', bonus: 'Bonus', malus: 'Malus', vide: 'Case libre', arrivee: 'Arrivée',
+      cible: 'Bonus / malus sur quelqu’un', vs: 'VS (duel)', tousRapide: 'Tout le monde : le plus rapide', tousBonnes: 'Tout le monde : bonnes réponses'
+    } as Record<string, string>,
+    typesAide: {
+      question: 'Seul le pion dont c’est le tour répond.',
+      cible: 'Le joueur choisit sur son téléphone le pion qui avance (bonus) ou recule (malus).',
+      vs: 'Le joueur affronte un autre pion : le plus rapide des deux à bien répondre gagne les points et la récompense. Le perdant ne gagne rien : il recule (objectif arrivée), perd 1/4 des points du gagnant (objectif points), ou les deux (objectif tours).',
+      tousRapide: 'Tout le monde répond : seul le plus rapide à bien répondre marque et avance de la récompense.',
+      tousBonnes: 'Tout le monde répond : chaque bonne réponse marque ses points, mais personne n’avance.'
+    } as Record<string, string>,
+    sens: 'Effet', faitAvancer: 'Bonus (fait avancer)', faitReculer: 'Malus (fait reculer)',
+    vsAdversaire: 'Adversaire des cases VS', vsChoix: 'Choisi par le joueur (sur son téléphone)', vsHasard: 'Tiré au hasard',
+    vsRecul: 'Duel perdu : recul de 1 / 2 / 3 cases selon la difficulté (facile / moyenne / difficile).',
+    melangerCases: 'Mélanger les cases chaque fois qu’un pion est le premier à boucler un tour (départ et fin de tour restent en place)'
   },
   musiques: {
     musiqueQuestion: 'Musique de la question', selonPartie: 'Selon la bande originale de la partie',

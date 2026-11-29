@@ -6,7 +6,8 @@ import { randomBytes, randomInt } from 'crypto';
 import {
   type Quiz, type Question, type Phase, type VueHote, type VueJoueur, type OptionsPartie, type LigneClassement,
   type Statistiques, type Correction, type QuestionPublique, type ReponseJoueur, type Rapport, type EtatPlateau,
-  type Equipe, type PionPlateau, type Difficulte,
+  type Equipe, type PionPlateau, type Difficulte, type ModeQuestionPlateau, type ChoixPlateau, type ResultatPlateau,
+  estCaseQuestion, penaliteVS,
   pointsReponse, bonusSerie, comptePoints, estCorrecte, nettoyerReponse, questionJouable, problemesQuestion,
   normaliserTexte, nettoyerPseudo, pseudoInjurieux, COULEURS_PIONS, MOTS_INTERDITS_DEFAUT, PLAYLISTS, DUREES_AUTO,
   deplacement, cheminVers, estFormePion, DUREE_UN_PAS, type FormePion, type ReponseBlindTest, type EtatBlindTestHote, type LigneBuzz,
@@ -47,6 +48,8 @@ export interface DepsPartie {
 }
 
 const DUREE_DE = 1600, DUREE_DE_MANUEL = 500, DUREE_PAS = 1300, DUREE_EFFET = 2400;  // règles automatiques du plateau (ms)
+/** case cible / VS : temps laissé au joueur pour choisir (règles automatiques) avant un tirage au sort */
+export const DUREE_CHOIX = 25000;
 export const OPTIONS_DEFAUT: OptionsPartie = { questionsAleatoires: false, reponsesAleatoires: true, enchainementAuto: true, dureeAuto: 10, musique: true, playlist: 'melange' };
 
 function melanger<T>(t: T[]): T[] {
@@ -105,6 +108,13 @@ export class Partie {
   private tour = 1;
   private gagnant: string | null = null;
   private eligibles: Set<string> | null = null;   // joueurs qui doivent répondre à la question en cours
+  /** qui répond à la question en cours (selon la case), adversaire du duel, choix en attente (cible / adversaire) */
+  private modeQuestion: ModeQuestionPlateau | null = null;
+  private adversaire: string | null = null;
+  private choixPlateau: ChoixPlateau | null = null;
+  /** objectif « tours » : plus grand nombre de tours bouclés, dernier mélange des cases */
+  private toursMax = 0;
+  private melange: EtatPlateau['melange'] = null;
 
   /* blind test */
   private buzz = new FileBuzz();
@@ -127,6 +137,7 @@ export class Partie {
   }
 
   get estPlateau() { return this.quiz.mode === 'plateau' && !!this.quiz.plateau; }
+  private get enQuestion() { return ['annonce', 'video', 'reponses', 'resultats'].includes(this.phase); }
   get avecEquipes() { return this.estPlateau && !!this.quiz.plateau!.equipes.actif; }
   get equipes(): Equipe[] { return this.avecEquipes ? this.quiz.plateau!.equipes.liste : []; }
   get nbQuestions() { return this.questions.length; }
@@ -286,10 +297,19 @@ export class Partie {
   }
 
   private calculerEligibles(): Set<string> | null {
-    if (!this.estPlateau || this.quiz.plateau!.quiRepond === 'tous' || !this.actif) return null;
-    if (this.avecEquipes) return new Set([...this.joueurs.values()].filter((j) => j.equipe === this.actif).map((j) => j.id));
-    return new Set([this.actif]);
+    if (!this.estPlateau || !this.actif) return null;
+    const m = this.modeQuestion;
+    if (m === 'tousRapide' || m === 'tousBonnes') return null;
+    const pions = m === 'vs' && this.adversaire ? [this.actif, this.adversaire] : [this.actif];
+    return new Set(pions.flatMap((p) => this.membres(p)).map((j) => j.id));
   }
+  /** joueurs d'un pion (le joueur lui-même, ou les membres de l'équipe) */
+  private membres(pion: string): Joueur[] {
+    if (this.avecEquipes) return [...this.joueurs.values()].filter((j) => j.equipe === pion);
+    const j = this.joueurs.get(pion);
+    return j ? [j] : [];
+  }
+  private pionDe(j: Joueur) { return this.avecEquipes ? j.equipe : j.id; }
   private estEligible(id: string) { return !this.eligibles || this.eligibles.has(id); }
 
   private apresAnnonce() {
@@ -495,11 +515,7 @@ export class Partie {
     this.historique.push({ question: q, numero: this.numero, eligibles });
     this.stats = this.calculerStats(q);
     this.correction = this.calculerCorrection(q);
-    if (this.estPlateau && this.actif) {
-      const correcte = this.resultatDuPion(this.actif);
-      const d = this.difficulteEnCours;
-      this.dernierResultatPlateau = { pion: this.actif, correcte, difficulte: d, cases: correcte ? this.quiz.plateau!.recompenses[d].cases : 0 };
-    }
+    if (this.estPlateau && this.actif) this.dernierResultatPlateau = this.resultatPlateau();
     if (this.estPlateau) this.verifierVictoire();
     this.phase = 'resultats';
     this.finPhase = null; this.dureePhase = null;
@@ -507,10 +523,77 @@ export class Partie {
     this.changement();
   }
 
+  /**
+   * plateau : conséquences de la question selon la case.
+   * joueur par joueur : le pion avance de la récompense s'il a juste · tout le monde (bonnes réponses) : chacun garde ses
+   * points, personne n'avance · tout le monde (plus rapide) : seul le plus rapide à bien répondre garde ses points et avance ·
+   * duel : le plus rapide des deux à bien répondre gagne (points + récompense) ; le perdant ne gagne rien et, selon
+   * l'objectif, recule (arrivée), perd 1/4 des points du gagnant (points) ou les deux (tours).
+   */
+  private resultatPlateau(): ResultatPlateau {
+    const pl = this.quiz.plateau!;
+    const d = this.difficulteEnCours;
+    const gainCases = pl.recompenses[d].cases;
+    const actif = this.actif!;
+    const mode = this.modeQuestion || 'actif';
+    const base = { pion: actif, difficulte: d, mode, cases: 0, mouvements: [] as ResultatPlateau['mouvements'] };
+    const aUneReponse = estCorrecte(this.question!, null) !== null;
+    const tempsDe = (j: Joueur) => j.reponses.get(this.numero)?.tempsMs ?? Infinity;
+    if (mode === 'actif') {
+      const correcte = this.resultatDuPion(actif);
+      const cases = correcte ? gainCases : 0;
+      return { ...base, correcte, cases, mouvements: cases > 0 ? [{ pion: actif, cases }] : [] };
+    }
+    if (mode === 'tousBonnes') return { ...base, correcte: this.resultatDuPion(actif) };
+    if (mode === 'tousRapide') {
+      const bons = [...this.joueurs.values()].filter((j) => j.resultat?.correcte).sort((a, b) => tempsDe(a) - tempsDe(b));
+      for (const j of bons.slice(1)) this.annulerGain(j);
+      const gagnant = bons[0] ? this.pionDe(bons[0]) : null;
+      return { ...base, correcte: aUneReponse ? gagnant === actif : null, gagnant, cases: gagnant ? gainCases : 0, mouvements: gagnant && gainCases > 0 ? [{ pion: gagnant, cases: gainCases }] : [] };
+    }
+    // duel
+    const adv = this.adversaire;
+    if (!adv) return { ...base, correcte: this.resultatDuPion(actif) };
+    const meilleur = (pion: string) => (this.resultatDuPion(pion) ? Math.min(...this.membres(pion).filter((j) => j.resultat?.correcte).map(tempsDe)) : Infinity);
+    const ta = meilleur(actif), tb = meilleur(adv);
+    if (ta === Infinity && tb === Infinity) return { ...base, correcte: aUneReponse ? false : null, gagnant: null, perdant: null };
+    const gagnant = ta <= tb ? actif : adv;
+    const perdant = gagnant === actif ? adv : actif;
+    for (const j of this.membres(perdant)) this.annulerGain(j);
+    const gain = Math.max(0, ...this.membres(gagnant).map((j) => this.gainsDerniere.get(j.id) || 0));
+    const { recul, perte } = penaliteVS(pl.objectif.type, d, gain);
+    if (perte) for (const j of this.membres(perdant)) this.retirerPoints(j, perte);
+    const mouvements: ResultatPlateau['mouvements'] = [];
+    if (gainCases > 0) mouvements.push({ pion: gagnant, cases: gainCases });
+    if (recul > 0) mouvements.push({ pion: perdant, cases: -recul });
+    return { ...base, correcte: gagnant === actif, gagnant, perdant, recul, perte, cases: gainCases, mouvements };
+  }
+
+  /** le joueur ne garde pas les points gagnés à cette question (duel perdu, pas le plus rapide) */
+  private annulerGain(j: Joueur) {
+    const g = this.gainsDerniere.get(j.id) || 0;
+    if (g <= 0) return;
+    j.score -= g;
+    this.gainsDerniere.set(j.id, 0);
+    const r = j.reponses.get(this.numero);
+    if (r) { r.points = 0; r.bonus = 0; }
+    if (j.resultat) j.resultat = { ...j.resultat, points: 0, bonus: 0 };
+  }
+  /** duel perdu : le joueur perd des points (jamais sous 0) */
+  private retirerPoints(j: Joueur, n: number) {
+    const p = Math.min(n, Math.max(0, j.score));
+    if (!p) return;
+    j.score -= p;
+    this.gainsDerniere.set(j.id, (this.gainsDerniere.get(j.id) || 0) - p);
+    const r = j.reponses.get(this.numero);
+    if (r) r.points -= p;
+    if (j.resultat) j.resultat = { ...j.resultat, points: j.resultat.points - p };
+  }
+
   /** plateau : le pion a-t-il bien répondu ? (équipe : au moins la moitié des membres) */
   private resultatDuPion(pion: string): boolean | null {
     if (estCorrecte(this.question!, null) === null) return null;
-    const membres = this.avecEquipes ? [...this.joueurs.values()].filter((j) => j.equipe === pion) : [this.joueurs.get(pion)].filter(Boolean) as Joueur[];
+    const membres = this.membres(pion);
     if (!membres.length) return false;
     const ok = membres.filter((j) => j.resultat?.correcte).length;
     return ok * 2 >= membres.length && ok > 0;
@@ -684,13 +767,34 @@ export class Partie {
   }
 
   get boucle() { return this.quiz.plateau?.objectif.type === 'tours'; }
+  /** objectif « tours » : le premier pion entame son dernier tour (petit trophée sur la case de fin de tour) */
+  private get dernierTour() { return this.boucle && !this.gagnant && this.toursMax >= this.quiz.plateau!.objectif.tours - 1; }
 
   /** déplace un pion le long du chemin (case par case) ; renvoie le nombre de cases parcourues */
   private bouger(pion: string, d: { cases: number[]; arrivee: number; tours: number }): number {
     this.positions.set(pion, d.arrivee);
     if (d.tours) this.toursFaits.set(pion, (this.toursFaits.get(pion) || 0) + d.tours);
     if (d.cases.length) this.trajets.set(pion, { id: ++this.numTrajet, cases: d.cases });
+    const t = this.toursFaits.get(pion) || 0;
+    if (d.tours && t > this.toursMax) {
+      this.toursMax = t;
+      const pl = this.quiz.plateau!;
+      if (this.boucle && pl.melangerCases && t < pl.objectif.tours) this.melangerCases();
+    }
     return d.cases.length;
+  }
+
+  /** le premier pion vient de boucler un tour : les cases (hors départ / arrivée) changent de place, avec leurs réglages */
+  private melangerCases() {
+    const pl = this.quiz.plateau!;
+    const milieu = pl.cases.slice(1, -1);
+    if (milieu.length < 2) return;
+    let m = melanger(milieu);
+    // un vrai changement (sauf si toutes les cases se ressemblent)
+    for (let k = 0; k < 5 && m.every((c, i) => c.type === milieu[i].type); k++) m = melanger(milieu);
+    pl.cases = [pl.cases[0], ...m, pl.cases[pl.cases.length - 1]];  // quiz relu du disque à chaque partie : le fichier ne change pas
+    this.casesVueCache = null;
+    this.melange = { id: (this.melange?.id || 0) + 1, tour: this.toursMax };
   }
 
   private scoreEquipe(id: string) {
@@ -703,6 +807,7 @@ export class Partie {
     if (!this.pions().some((p) => p.id === pion)) return;
     if (this.phase === 'plateau') this.arreterMinuteur();
     this.actif = pion;
+    this.choixPlateau = null;
     this.de.valeur = null;
     this.de.manuel = false;
     this.changement();
@@ -716,6 +821,7 @@ export class Partie {
     const i = ps.findIndex((p) => p.id === this.actif);
     if (i >= 0 && i + 1 >= ps.length) this.tour++;
     this.actif = ps[(i + 1) % ps.length].id;
+    this.choixPlateau = null;
     this.verifierVictoire();
     this.de.valeur = null;
     this.de.manuel = false;
@@ -758,7 +864,8 @@ export class Partie {
   private resoudreCase() {
     if (this.phase !== 'plateau' || !this.actif || this.gagnant) return;
     const c = this.quiz.plateau!.cases[this.positions.get(this.actif) || 0];
-    if (c?.type === 'question' && this.questions.length) return this.poserQuestionPlateau({});
+    if (estCaseQuestion(c?.type) && this.questions.length) return this.poserQuestionPlateau({});
+    if (c?.type === 'cible' && c.effet) return this.demanderChoix('cible', c.effet);
     if ((c?.type === 'bonus' || c?.type === 'malus') && c.effet) {
       const pion = this.actif;
       const pas = this.deplacerAuto(pion, c.type === 'bonus' ? Math.abs(c.effet) : -Math.abs(c.effet), c.type);
@@ -768,11 +875,57 @@ export class Partie {
     this.minuter(DUREE_PAS, () => this.plateauTourSuivant());
   }
 
+  /** cases à viser : un malus (ou un duel) vise un autre pion ; un bonus peut aussi être pour soi */
+  private ciblesPossibles(type: 'cible' | 'vs', effet?: number): string[] {
+    const ps = this.pions();
+    return ps.filter((p) => (type === 'cible' && (effet ?? 0) > 0) || p.id !== this.actif).map((p) => p.id);
+  }
+
+  /** case cible / VS : le joueur dont c'est le tour choisit sur son téléphone (tirage au sort s'il tarde, en règles auto) */
+  private demanderChoix(type: 'cible' | 'vs', effet?: number): void {
+    if (!this.actif) return;
+    const cibles = this.ciblesPossibles(type, effet);
+    const auto = this.quiz.plateau!.auto;
+    if (!cibles.length) {
+      // personne à viser (joueur seul) : duel → question normale, cible → rien
+      if (type === 'vs') { this.adversaire = null; this.modeQuestion = 'actif'; return this.poserQuestionPlateau({}, true); }
+      if (auto) this.minuter(DUREE_PAS, () => this.plateauTourSuivant());
+      return this.changement();
+    }
+    this.choixPlateau = { type, pion: this.actif, effet, cibles, fin: auto ? Date.now() + DUREE_CHOIX : null };
+    if (auto) this.minuter(DUREE_CHOIX, () => { if (this.choixPlateau) this.plateauCible(cibles[randomInt(cibles.length)]); });
+    this.changement();
+  }
+
+  /**
+   * choix de la cible / de l'adversaire : par le joueur dont c'est le tour (joueurId), ou par l'animateur — qui peut aussi
+   * choisir sans demande en cours si le pion actif est sur une case cible / VS (sans règles automatiques)
+   */
+  plateauCible(pionId: string, joueurId?: string): void {
+    if (this.phase !== 'plateau' || !this.actif) return;
+    let ch = this.choixPlateau;
+    if (!ch && !joueurId) {
+      const c = this.quiz.plateau!.cases[this.positions.get(this.actif) || 0];
+      if (c?.type === 'cible' && c.effet) ch = { type: 'cible', pion: this.actif, effet: c.effet, cibles: this.ciblesPossibles('cible', c.effet), fin: null };
+      else if (c?.type === 'vs') ch = { type: 'vs', pion: this.actif, cibles: this.ciblesPossibles('vs'), fin: null };
+    }
+    if (!ch || !ch.cibles.includes(pionId)) return;
+    if (joueurId) {
+      const j = this.joueurs.get(joueurId);
+      if (!j || this.pionDe(j) !== ch.pion) return;
+    }
+    this.arreterMinuteur();
+    this.choixPlateau = null;
+    if (ch.type === 'vs') { this.adversaire = pionId; return this.poserQuestionPlateau({}, true); }
+    const pas = this.deplacerAuto(pionId, ch.effet!, ch.effet! > 0 ? 'bonus' : 'malus');
+    if (this.quiz.plateau!.auto && !this.gagnant) this.minuter(DUREE_EFFET + pas * DUREE_UN_PAS, () => this.plateauTourSuivant());
+  }
+
   plateauDeplacer(pion: string, position: number) {
     if (!this.estPlateau || !['plateau', 'resultats', 'lobby'].includes(this.phase)) return;
     if (!this.pions().some((p) => p.id === pion)) return;
     const n = this.quiz.plateau!.cases.length;
-    if (this.phase === 'plateau') this.arreterMinuteur();  // l'animateur reprend la main
+    if (this.phase === 'plateau') { this.arreterMinuteur(); this.choixPlateau = null; }  // l'animateur reprend la main
     if (!Number.isFinite(position)) return;
     this.bouger(pion, cheminVers(this.positions.get(pion) || 0, position, n));
     this.verifierVictoire();
@@ -787,6 +940,7 @@ export class Partie {
     if (!this.estPlateau || !['plateau', 'lobby'].includes(this.phase) || !Number.isFinite(position)) return;
     if (!this.pions().some((p) => p.id === pion)) return;
     this.arreterMinuteur();
+    this.choixPlateau = null;
     if (this.phase === 'plateau') this.actif = pion;
     const pas = this.bouger(pion, cheminVers(this.positions.get(pion) || 0, position, this.quiz.plateau!.cases.length, this.boucle));
     this.verifierVictoire();
@@ -797,11 +951,28 @@ export class Partie {
     this.changement();
   }
 
-  poserQuestionPlateau(p: { questionId?: string | null }) {
+  /** pose la question de la case ; adversaireChoisi = l'adversaire du duel vient d'être choisi (sinon on le demande) */
+  poserQuestionPlateau(p: { questionId?: string | null }, adversaireChoisi = false): void {
     if (this.phase !== 'plateau' || !this.questions.length) return;
     let q: Question | undefined;
     const c = this.actif ? this.quiz.plateau!.cases[this.positions.get(this.actif) || 0] : undefined;
-    const niveauCase: Difficulte | undefined = c?.type === 'question' ? c.difficulte || 'moyen' : undefined;
+    // qui répond, selon la case
+    let mode: ModeQuestionPlateau = 'actif';
+    if (c?.type === 'tousRapide' || c?.type === 'tousBonnes') mode = c.type;
+    else if (c?.type === 'vs' && this.actif) {
+      const autres = this.ciblesPossibles('vs');
+      if (autres.length) {
+        if (!adversaireChoisi || !this.adversaire || !autres.includes(this.adversaire)) {
+          if (this.quiz.plateau!.vsAdversaire === 'choix') { this.arreterMinuteur(); return this.demanderChoix('vs'); }
+          this.adversaire = autres[randomInt(autres.length)];
+        }
+        mode = 'vs';
+      }
+    }
+    if (mode !== 'vs') this.adversaire = null;
+    this.modeQuestion = mode;
+    this.choixPlateau = null;
+    const niveauCase: Difficulte | undefined = estCaseQuestion(c?.type) ? c!.difficulte || 'moyen' : undefined;
     if (p.questionId) q = this.questions.find((x) => x.id === p.questionId);
     if (!q && c?.questionId) q = this.questions.find((x) => x.id === c.questionId);
     if (!q) {
@@ -851,25 +1022,29 @@ export class Partie {
     this.phase = 'plateau';
     this.finPhase = null;
     this.eligibles = null;
+    this.modeQuestion = null;
+    this.adversaire = null;
     this.de.valeur = null;
     this.de.manuel = false;
     this.changement();
     if (this.quiz.plateau!.auto && this.actif && !this.gagnant) {
+      // déplacements dus à la question (récompense du gagnant, recul du perdant d'un duel), l'un après l'autre
       const r = this.dernierResultatPlateau;
-      if (r && r.pion === this.actif && r.correcte && r.cases > 0) {
-        const pion = this.actif;
-        this.minuter(DUREE_PAS, () => {
-          const pas = this.deplacerAuto(pion, r.cases, 'recompense');
-          this.dernierResultatPlateau = null;
-          if (!this.gagnant) this.minuter(DUREE_EFFET + pas * DUREE_UN_PAS, () => this.plateauTourSuivant());
-        });
-      } else this.minuter(DUREE_PAS, () => this.plateauTourSuivant());
+      const mouvements = r && r.pion === this.actif ? r.mouvements.filter((m) => m.cases) : [];
+      const enchainer = (i: number) => {
+        if (this.gagnant) return;
+        if (i >= mouvements.length) { this.dernierResultatPlateau = null; return this.plateauTourSuivant(); }
+        const m = mouvements[i];
+        const pas = this.deplacerAuto(m.pion, m.cases, m.cases > 0 ? 'recompense' : 'malus');
+        this.minuter(DUREE_EFFET + pas * DUREE_UN_PAS, () => enchainer(i + 1));
+      };
+      this.minuter(DUREE_PAS, () => (mouvements.length ? enchainer(0) : this.plateauTourSuivant()));
     }
   }
 
   private casesVueCache: EtatPlateau['cases'] | null = null;
   private casesVue(): EtatPlateau['cases'] {
-    return this.casesVueCache ||= this.quiz.plateau!.cases.map((c) => ({ type: c.type, effet: c.effet, libelle: c.libelle, aQuestion: !!c.questionId, difficulte: c.type === 'question' ? c.difficulte || 'moyen' : undefined }));
+    return this.casesVueCache ||= this.quiz.plateau!.cases.map((c) => ({ type: c.type, effet: c.effet, libelle: c.libelle, aQuestion: !!c.questionId, difficulte: estCaseQuestion(c.type) ? c.difficulte || 'moyen' : undefined }));
   }
 
   private etatPlateau(): EtatPlateau | null {
@@ -881,8 +1056,12 @@ export class Partie {
       cases: this.casesVue(),
       pions: this.pions(), actif: this.actif,
       de: { actif: pl.de.actif, faces: pl.de.faces, valeur: this.de.valeur, lancement: this.de.lancement, manuel: this.de.manuel },
-      quiRepond: pl.quiRepond, equipes: this.avecEquipes,
+      equipes: this.avecEquipes,
       dernierResultat: this.dernierResultatPlateau,
+      choix: this.choixPlateau, vsAdversaire: pl.vsAdversaire,
+      melange: this.melange, dernierTour: this.dernierTour,
+      modeQuestion: this.enQuestion ? this.modeQuestion : null,
+      adversaire: this.enQuestion ? this.adversaire : null,
       auto: pl.auto, evenement: this.evenement,
       objectif: pl.objectif, recompenses: pl.recompenses, tour: this.tour,
       gagnant: g ? { id: g.id, nom: g.nom, couleur: g.couleur } : null,
@@ -1070,12 +1249,13 @@ export class Partie {
     if (q && ['annonce', 'video', 'reponses', 'resultats', 'classement'].includes(this.phase)) {
       const eligible = this.estEligible(id);
       const pionActif = this.pions().find((p) => p.id === this.actif);
+      const pionAdv = this.modeQuestion === 'vs' && this.adversaire ? this.pions().find((p) => p.id === this.adversaire) : undefined;
       v.question = {
         index: q.index, total: q.total, type: q.type,
         nbChoix: q.reponses?.length, multiple: q.multiple, nbAttendu: q.nbAttendu,
         curseur: q.curseur, elements: q.elements,
         peutRepondre: eligible && this.phase === 'reponses',
-        pourQui: !eligible ? pionActif?.nom : undefined,
+        pourQui: !eligible ? (pionAdv && pionActif ? `${pionActif.nom} / ${pionAdv.nom}` : pionActif?.nom) : undefined,
         blindtest: q.blindtest ? { mode: q.blindtest.mode, deviner: q.blindtest.deviner, tempsMs: q.temps * 1000 } : undefined
       };
       if (this.estBuzzer && this.phase === 'reponses') {
@@ -1102,7 +1282,9 @@ export class Partie {
         gagnant: this.gagnant ? pions.find((p) => p.id === this.gagnant)?.nom : null,
         difficulte: ['annonce', 'video', 'reponses', 'resultats'].includes(this.phase) ? this.difficulteEnCours : null,
         colonnes: this.quiz.plateau!.colonnes, cases: this.casesVue(), pions, monPion: monPion || null, actifId: this.actif,
-        boucle: this.boucle, forme: j.forme
+        boucle: this.boucle, forme: j.forme, melange: this.melange?.id, dernierTour: this.dernierTour,
+        choix: this.choixPlateau ? { ...this.choixPlateau, moi: !!monPion && monPion === this.choixPlateau.pion, nomPion: pions.find((x) => x.id === this.choixPlateau!.pion)?.nom || '' } : null,
+        duel: this.enQuestion && this.modeQuestion === 'vs' && this.actif && this.adversaire ? { a: this.actif, b: this.adversaire } : null
       };
     }
     return v;

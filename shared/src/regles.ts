@@ -1,9 +1,9 @@
 // KApOut — règles du jeu : calcul des points, vérification des réponses, outils communs.
 // Code pur (sans dépendance) : utilisé par le serveur, l'interface et les tests.
 import { ficheMusique, PLAYLISTS } from './musiques';
-import type { Question, Points, Quiz, TypeQuestion, ReglagePlateau, CasePlateau, Equipe, Media, Difficulte, ObjectifPlateau, ReponseBlindTest } from './types';
+import type { Question, Points, Quiz, TypeQuestion, ReglagePlateau, CasePlateau, Equipe, Media, Difficulte, ObjectifPlateau, ReponseBlindTest, TypeCase } from './types';
 import { blindTestParDefaut, nettoyerBlindTest, evaluerLibre, aDeviner, QUESTION_BLINDTEST_DEFAUT } from './blindtest';
-import { FORMAT_QUIZ, TEMPS_POSSIBLES } from './types';
+import { FORMAT_QUIZ, TEMPS_POSSIBLES, TYPES_CASE, estCaseQuestion } from './types';
 
 /* ---------------- points ---------------- */
 
@@ -180,6 +180,18 @@ export const OBJECTIF_DEFAUT: ObjectifPlateau = { type: 'arrivee', points: 5000,
 export const RECOMPENSES_DEFAUT: Record<Difficulte, { points: number; cases: number }> = {
   facile: { points: 0.5, cases: 0 }, moyen: { points: 1, cases: 0 }, difficile: { points: 2, cases: 0 }
 };
+/** duel perdu : cases reculées selon la difficulté (objectifs « arrivée » et « tours ») */
+export const RECUL_VS: Record<Difficulte, number> = { facile: 1, moyen: 2, difficile: 3 };
+/** duel perdu : part des points du gagnant que perd le perdant (objectifs « points » et « tours ») */
+export const PERTE_VS = 0.25;
+
+/** pénalité du perdant d'un duel selon l'objectif de la partie */
+export function penaliteVS(objectif: ObjectifPlateau['type'], d: Difficulte, gainGagnant: number): { recul: number; perte: number } {
+  const perte = Math.max(0, Math.round(gainGagnant * PERTE_VS));
+  if (objectif === 'arrivee') return { recul: RECUL_VS[d], perte: 0 };
+  if (objectif === 'points') return { recul: 0, perte };
+  return { recul: RECUL_VS[d], perte };
+}
 const estDifficulte = (x: unknown): x is Difficulte => x === 'facile' || x === 'moyen' || x === 'difficile';
 
 /** durée de l'animation d'un pas du pion (une case) à l'écran ; le serveur attend d'autant avant la suite */
@@ -234,10 +246,13 @@ export function plateauParDefaut(nbCases = 24): ReglagePlateau {
     else if (i === nbCases - 1) type = 'arrivee';
     else if (i % 7 === 4) type = 'bonus';
     else if (i % 9 === 6) type = 'malus';
-    cases.push({ type, questionId: null, effet: type === 'bonus' ? 2 : type === 'malus' ? -2 : undefined, difficulte: type === 'question' ? (i % 5 === 3 ? 'difficile' : i % 3 === 1 ? 'facile' : 'moyen') : undefined });
+    else if (i % 11 === 8) type = 'vs';
+    else if (i % 13 === 10) type = 'tousRapide';
+    else if (i % 17 === 13) type = 'cible';
+    cases.push({ type, questionId: null, effet: type === 'bonus' ? 2 : type === 'malus' || type === 'cible' ? -2 : undefined, difficulte: estCaseQuestion(type) ? (i % 5 === 3 ? 'difficile' : i % 3 === 1 ? 'facile' : 'moyen') : undefined });
   }
   const equipes: Equipe[] = ['Rouge', 'Bleue', 'Jaune', 'Verte'].map((n, i) => ({ id: 'e' + (i + 1), nom: 'Équipe ' + n, couleur: COULEURS_EQUIPES[i] }));
-  return { colonnes: 8, cases, equipes: { actif: false, liste: equipes }, de: { actif: true, faces: 6 }, quiRepond: 'actif', objectif: { ...OBJECTIF_DEFAUT }, recompenses: structuredClone(RECOMPENSES_DEFAUT), auto: true };
+  return { colonnes: 8, cases, equipes: { actif: false, liste: equipes }, de: { actif: true, faces: 6 }, vsAdversaire: 'choix', melangerCases: false, objectif: { ...OBJECTIF_DEFAUT }, recompenses: structuredClone(RECOMPENSES_DEFAUT), auto: true };
 }
 
 /** Change la taille du plateau en gardant ce qui existe (la dernière case reste l'arrivée). */
@@ -371,13 +386,19 @@ export function normaliserQuiz(x: any): Quiz {
   if (!q.questions.length) q.questions = [nouvelleQuestion()];
   if (x.plateau && typeof x.plateau === 'object') {
     const p = x.plateau, d = plateauParDefaut();
-    const cases: CasePlateau[] = Array.isArray(p.cases) ? p.cases.slice(0, 100).map((c: any) => ({
-      type: ['depart', 'question', 'bonus', 'malus', 'vide', 'arrivee'].includes(c?.type) ? c.type : 'question',
-      questionId: typeof c?.questionId === 'string' ? c.questionId : null,
-      effet: Number.isFinite(c?.effet) ? Math.max(-20, Math.min(20, Math.round(c.effet))) : undefined,
-      libelle: typeof c?.libelle === 'string' ? c.libelle.slice(0, 40) : undefined,
-      difficulte: estDifficulte(c?.difficulte) ? c.difficulte : undefined
-    })) : d.cases;
+    // ancien réglage global « tout le monde répond » : ses cases question deviennent des cases « tout le monde répond »
+    const tous = p.quiRepond === 'tous';
+    const cases: CasePlateau[] = Array.isArray(p.cases) ? p.cases.slice(0, 100).map((c: any) => {
+      let type: TypeCase = (TYPES_CASE as unknown[]).includes(c?.type) ? c.type : 'question';
+      if (tous && type === 'question') type = 'tousBonnes';
+      let effet = Number.isFinite(c?.effet) ? Math.max(-20, Math.min(20, Math.round(c.effet))) : undefined;
+      if (type === 'cible' && !effet) effet = -2;
+      return {
+        type, questionId: typeof c?.questionId === 'string' ? c.questionId : null, effet,
+        libelle: typeof c?.libelle === 'string' ? c.libelle.slice(0, 40) : undefined,
+        difficulte: estDifficulte(c?.difficulte) ? c.difficulte : undefined
+      };
+    }) : d.cases;
     let pl: ReglagePlateau = {
       colonnes: Math.max(3, Math.min(14, Math.round(num(p.colonnes, d.colonnes)))),
       cases: cases.length >= 6 ? cases : d.cases,
@@ -388,7 +409,8 @@ export function normaliserQuiz(x: any): Quiz {
           : d.equipes.liste
       },
       de: { actif: p.de?.actif !== false, faces: Math.max(2, Math.min(20, Math.round(num(p.de?.faces, 6)))) },
-      quiRepond: p.quiRepond === 'tous' ? 'tous' : 'actif',
+      vsAdversaire: p.vsAdversaire === 'hasard' ? 'hasard' : 'choix',
+      melangerCases: !!p.melangerCases,
       auto: p.auto !== false,
       objectif: {
         type: ['arrivee', 'points', 'tours'].includes(p.objectif?.type) ? p.objectif.type : 'arrivee',

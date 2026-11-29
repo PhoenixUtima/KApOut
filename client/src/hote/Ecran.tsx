@@ -1,4 +1,5 @@
 // KApOut — écran animateur (fenêtre de l'appli avec contrôles, ou écran projeté sans contrôles)
+import { BandeauModePlateau } from './ResultatPlateau';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { VueHote } from '@kapout/shared';
@@ -32,6 +33,7 @@ export function Ecran(p: PropsEcran) {
   const cle = vue.phase === 'reponses' || vue.phase === 'video' ? 'q' + (vue.question?.index ?? 0) : vue.phase + (vue.question?.index ?? '');
   return (
     <div className="fond-jeu relative flex h-full w-full flex-col overflow-hidden pas-de-selection">
+      <BandeauModePlateau vue={vue} />
       <AnimatePresence mode="wait">
         <motion.div key={cle} className="flex min-h-0 flex-1 flex-col"
           initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={{ duration: 0.28 }}>

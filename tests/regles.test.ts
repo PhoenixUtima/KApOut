@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   pointsReponse, bonusSerie, estCorrecte, nettoyerReponse, normaliserTexte, idYoutube, normaliserQuiz,
-  nouvelleQuestion, adapterType, positionCase, redimensionnerPlateau, plateauParDefaut, pseudoInjurieux, problemesQuestion, caseApresDeplacement, deplacement, cheminVers, angleEntreCases, OBJECTIF_DEFAUT, RECOMPENSES_DEFAUT,
+  nouvelleQuestion, adapterType, positionCase, redimensionnerPlateau, plateauParDefaut, pseudoInjurieux, problemesQuestion, caseApresDeplacement, deplacement, cheminVers, angleEntreCases, OBJECTIF_DEFAUT, RECOMPENSES_DEFAUT, penaliteVS, nouveauQuiz,
   type Question
 } from '@kapout/shared';
 
@@ -177,3 +177,27 @@ describe('jeu de plateau : objectif, difficulté, récompenses', () => {
   });
 });
 
+
+describe('plateau : cases spéciales', () => {
+  it('pénalité du duel selon l’objectif', () => {
+    expect(penaliteVS('arrivee', 'difficile', 1000)).toEqual({ recul: 3, perte: 0 });
+    expect(penaliteVS('points', 'facile', 1000)).toEqual({ recul: 0, perte: 250 });
+    expect(penaliteVS('tours', 'moyen', 999)).toEqual({ recul: 2, perte: 250 });
+    expect(penaliteVS('points', 'moyen', 0)).toEqual({ recul: 0, perte: 0 });
+  });
+
+  it('ancien plateau « tout le monde répond » : les cases question deviennent « bonnes réponses »', () => {
+    const pl: any = plateauParDefaut(12);
+    pl.cases = pl.cases.map((c: any) => (c.type === 'depart' || c.type === 'arrivee' ? c : { type: 'question' }));
+    pl.cases[5] = { type: 'cible' };
+    delete pl.vsAdversaire;
+    pl.quiRepond = 'tous';
+    const z = normaliserQuiz({ ...nouveauQuiz('X', 'plateau'), plateau: pl } as any);
+    expect(z.plateau!.cases[1].type).toBe('tousBonnes');
+    expect(z.plateau!.cases[5]).toMatchObject({ type: 'cible', effet: -2 });
+    expect(z.plateau!.vsAdversaire).toBe('choix');
+    expect((z.plateau as any).quiRepond).toBeUndefined();
+    pl.quiRepond = 'actif';
+    expect(normaliserQuiz({ ...nouveauQuiz('X', 'plateau'), plateau: pl } as any).plateau!.cases[1].type).toBe('question');
+  });
+});
