@@ -480,7 +480,7 @@ function EcranPlateau({ vue }: { vue: VueJoueur }) {
           {/* le plateau : où en est tout le monde (son pion est repéré par une flèche) ; on y touche la case choisie */}
           <div className={'plateau-socle mt-2 w-full p-1.5 ' + (ch ? 'max-w-xl' : 'max-w-md')}>
             <Plateau colonnes={p.colonnes} circuit={p.circuit} cases={p.cases} pions={p.pions} actif={p.actifId} moi={p.monPion} boucle={p.boucle} dernierTour={p.dernierTour} melange={p.melange}
-              proposees={proposees} onCase={ch ? toucher : undefined} suivre zoom={2.5}>
+              proposees={proposees} onCase={ch ? toucher : undefined} suivre={p.monPion} zoom={2.5}>
               {p.de.actif && (
                 <Suspense fallback={null}>
                   <De3D largeur={geo.largeur} hauteur={geo.hauteur} lancement={p.de.lancement} valeur={p.de.valeur} faces={p.de.faces} manuel={p.de.manuel} son={p.actif} taille={1} />

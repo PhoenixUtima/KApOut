@@ -121,7 +121,7 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
         <div className="w-full" style={{ maxWidth: `calc((100vh - 8vmin) * ${geo.largeur} / ${geo.hauteur})` }}>
           <div className="plateau-socle p-[1.4vmin]">
             <Plateau colonnes={pl.colonnes} circuit={circuit} proposees={chemin?.destinations ?? casesCibles} onCase={controles && (chemin || casesCibles) ? cliquerCase : undefined} cases={pl.cases} pions={pl.pions} actif={pl.actif} boucle={boucle} dernierTour={pl.dernierTour} melange={pl.melange?.id}
-              onCaseDouble={controles ? aller : undefined} onPion={controles && !casesCibles && !chemin ? (id) => socket.emit('hote:plateauActif', id) : undefined} suivre>
+              onCaseDouble={controles ? aller : undefined} onPion={controles && !casesCibles && !chemin ? (id) => socket.emit('hote:plateauActif', id) : undefined}>
               {pl.de.actif && (
                 <Suspense fallback={null}>
                   <De3D largeur={geo.largeur} hauteur={geo.hauteur} lancement={pl.de.lancement} valeur={pl.de.valeur} faces={pl.de.faces} manuel={pl.de.manuel} son={son} onArret={reveler} />

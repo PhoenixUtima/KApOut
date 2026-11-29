@@ -1,6 +1,6 @@
 // Dessin du plateau (écran animateur, éditeur, téléphone) : chemin de cases en serpentin, ou circuit (objectif « points » :
 // anneau + traverses, sans sens) + pions.
-// Les pions avancent case par case (trajet envoyé par le serveur) ; option `suivre` : la caméra zoome sur le pion qui bouge.
+// Les pions avancent case par case (trajet envoyé par le serveur) ; option `suivre` (id d'un pion) : la caméra zoome sur ce pion quand il bouge.
 // Les flèches bonus / malus suivent le chemin (en circuit : le malus montre le chemin vers le départ).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
@@ -145,7 +145,8 @@ interface Props {
   /** change quand les cases changent de place : elles se retournent */
   melange?: number;
   /** la caméra zoome sur le pion qui se déplace (zoom = grossissement) */
-  suivre?: boolean;
+  /** la caméra zoome sur ce pion quand il se déplace (téléphone du joueur concerné seulement) */
+  suivre?: string | null;
   zoom?: number;
   /** posé sur le plateau, zoomé avec lui (le dé 3D) */
   children?: ReactNode;
@@ -169,7 +170,7 @@ export function Plateau({ colonnes, circuit, proposees, cases, pions = [], actif
   const dernier = pos[pos.length - 1];
   const centre = (i: number) => ({ x: pos[i].x + 0.5, y: pos[i].y + 0.5 });
   // caméra : zoom sur le pion qui bouge
-  const pionBouge = suivre && enMouvement ? pions.find((p) => p.id === enMouvement) : null;
+  const pionBouge = suivre && enMouvement === suivre ? pions.find((p) => p.id === suivre) : null;
   const cible = useCamera(pionBouge && pos[positionDe(pionBouge)] ? centre(positionDe(pionBouge)) : null);
   const z = cible ? Math.max(1, Math.min(zoom, Math.min(colonnesG, lignes) / 2.5)) : 1;
   const borne = (v: number) => Math.max(100 - 100 * z, Math.min(0, v));
