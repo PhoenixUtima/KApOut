@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Partie, DUREE_ANNONCE, DUREE_CHOIX, OPTIONS_DEFAUT } from '../app/src/server/partie';
 import {
-  genererCircuit, circuitValide, destinationsAvant, reculerCircuit, arriveesArriere, cheminCircuit, suivreHistorique,
+  genererCircuit, circuitValide, destinationsAvant, casesAtteignables, reculerCircuit, arriveesArriere, cheminCircuit, suivreHistorique,
   genererPlateauCircuit, casesAuHasardPlateau, melangerSansConflit, conflitsEffets, corrigerConflits, changerObjectif, estCircuit,
   plateauParDefaut, normaliserQuiz, nouveauQuiz, nouvelleQuestion, adapterType, DUREE_UN_PAS, CIRCUIT_MIN,
   type CircuitPlateau, type ReglagePlateau, type Question, type CasePlateau
@@ -179,7 +179,8 @@ describe('partie en circuit', () => {
     vi.advanceTimersByTime(500);
     const ch = p.vueHote().plateau!.choix!;
     expect(ch).toMatchObject({ type: 'chemin', pion: a, effet: 3 });
-    expect(ch.destinations!.sort((x, y) => x - y)).toEqual([3, 7]);
+    expect(ch).toMatchObject({ jusqua: true });
+    expect(ch.destinations!.sort((x, y) => x - y)).toEqual([1, 2, 3, 7, 10]);   // toutes les cases à 3 cases ou moins
     expect(p.vueJoueur(a)?.plateau?.choix?.moi).toBe(true);
     expect(p.vueJoueur(b)?.plateau?.choix?.moi).toBe(false);
     p.plateauChemin(7, b);              // pas son pion : refusé
@@ -194,6 +195,16 @@ describe('partie en circuit', () => {
     expect(p.pions().find((x) => x.id === a)!.trajet?.cases).toEqual([10, 1]);
     vi.advanceTimersByTime(2400 + 2 * DUREE_UN_PAS);
     expect(p.vueHote().plateau?.actif).toBe(b);
+  });
+
+  it('dé : le joueur peut s’arrêter avant (case plus proche), le pion prend le chemin le plus court', () => {
+    const { p, a } = partie(plateauCircuit());
+    p.plateauDe(5);
+    vi.advanceTimersByTime(500);
+    expect(p.vueHote().plateau!.choix!.destinations!.sort((x, y) => x - y)).toEqual([1, 2, 3, 4, 5, 7, 8, 9, 10]);   // la 9 par la traverse ; la 6 est trop loin
+    p.plateauChemin(7, a);
+    expect(p.pions().find((x) => x.id === a)!.trajet?.cases).toEqual([1, 10, 7]);   // 3 cases par la traverse, pas 7 par l'anneau
+    expect(casesAtteignables(petitCircuit(), 0, 2).map((t) => t.arrivee)).toEqual([2, 10, 1]);   // les plus lointaines d'abord
   });
 
   it('règles auto : tirage au sort si le joueur ne choisit pas ; un seul chemin = pas de question posée', () => {

@@ -11,7 +11,7 @@ import {
   pointsReponse, bonusSerie, comptePoints, estCorrecte, nettoyerReponse, questionJouable, problemesQuestion,
   normaliserTexte, nettoyerPseudo, pseudoInjurieux, COULEURS_PIONS, MOTS_INTERDITS_DEFAUT, PLAYLISTS, DUREES_AUTO,
   deplacement, cheminVers, estFormePion, DUREE_UN_PAS, type FormePion, type ReponseBlindTest, type EtatBlindTestHote, type LigneBuzz,
-  aDesChoix, aDeviner, evaluerLibre, pointsBuzzer,
+  aDesChoix, aDeviner, evaluerLibre, pointsBuzzer, casesAtteignables,
   type CircuitPlateau, type Trajet, estCircuit, changerObjectif, destinationsAvant, reculerCircuit, cheminCircuit, suivreHistorique,
   precedentesCircuit, melangerSansConflit } from '@kapout/shared';
 import { FileBuzz, type Buzz } from './buzzer';
@@ -863,10 +863,14 @@ export class Partie {
     return this.de.valeur;
   }
 
-  /** trajets possibles pour un déplacement de n cases (plusieurs = embranchement du circuit, le joueur choisit) */
-  private trajetsPossibles(pion: string, n: number): Trajet[] {
+  /**
+   * trajets possibles pour un déplacement de n cases (plusieurs = le joueur choisit). Circuit : avec le dé, toutes les cases
+   * à n cases ou moins (chemin le plus court) ; les autres déplacements font exactement n cases (un trajet par embranchement).
+   */
+  private trajetsPossibles(pion: string, n: number, type?: TypeDeplacement): Trajet[] {
     const pl = this.quiz.plateau!;
     const pos = this.positions.get(pion) || 0;
+    if (this.circuit && type === 'de' && n > 0) { const t = casesAtteignables(this.circuit, pos, n); if (t.length) return t; }
     if (this.circuit) return n >= 0 ? destinationsAvant(this.circuit, pos, n) : [reculerCircuit(this.circuit, pos, -n, this.historiques.get(pion), this.precCircuit!)];
     return [deplacement(pos, n, pl.cases.length, { exacte: pl.objectif.arriveeExacte, boucle: this.boucle })];
   }
@@ -876,12 +880,15 @@ export class Partie {
    * Circuit : si le chemin se sépare, le pion qui se déplace choisit sa case (tirage au sort s'il tarde, en règles auto).
    */
   private deplacerAuto(pion: string, n: number, type: TypeDeplacement, suite: (pas: number) => void = () => {}): void {
-    const options = this.trajetsPossibles(pion, n);
+    const options = this.trajetsPossibles(pion, n, type);
     if (options.length > 1) {
       const auto = this.quiz.plateau!.auto;
       this.attenteChemin = { pion, options, n, type, suite };
-      this.choixPlateau = { type: 'chemin', pion, effet: n, cibles: [], destinations: options.map((o) => o.arrivee), fin: auto ? Date.now() + DUREE_CHOIX : null };
-      if (auto) this.minuter(DUREE_CHOIX, () => this.plateauChemin(options[randomInt(options.length)].arrivee));
+      const jusqua = type === 'de' && !!this.circuit;
+      this.choixPlateau = { type: 'chemin', pion, effet: n, cibles: [], destinations: options.map((o) => o.arrivee), fin: auto ? Date.now() + DUREE_CHOIX : null, ...(jusqua ? { jusqua } : {}) };
+      // s'il tarde : une des cases les plus lointaines, au hasard (comme un déplacement normal)
+      const loin = options.filter((o) => o.cases.length === Math.max(...options.map((x) => x.cases.length)));
+      if (auto) this.minuter(DUREE_CHOIX, () => this.plateauChemin(loin[randomInt(loin.length)].arrivee));
       else this.arreterMinuteur();
       this.changement();
       return;

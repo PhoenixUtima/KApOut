@@ -95,7 +95,11 @@ export type ModeQuestionPlateau = 'actif' | 'vs' | 'tousRapide' | 'tousBonnes';
  * se sépare (chemin : circuit de l'objectif « points » ; effet = nombre de cases, destinations = cases possibles).
  * pion = celui qui choisit (pour un chemin : le pion qui se déplace).
  */
-export interface ChoixPlateau { type: 'cible' | 'vs' | 'chemin'; pion: string; effet?: number; cibles: string[]; destinations?: number[]; fin: number | null }
+export interface ChoixPlateau {
+  type: 'cible' | 'vs' | 'chemin'; pion: string; effet?: number; cibles: string[]; destinations?: number[]; fin: number | null;
+  /** chemin après un jet de dé : n'importe quelle case à « effet » cases ou moins (le pion prend le chemin le plus court) */
+  jusqua?: boolean;
+}
 /** conséquences d'une question sur le plateau (appliquées par les règles automatiques, sinon par l'animateur) */
 export interface ResultatPlateau {
   pion: string; correcte: boolean | null; difficulte: Difficulte; cases: number;

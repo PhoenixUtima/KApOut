@@ -111,6 +111,23 @@ export function reculerCircuit(c: CircuitPlateau, depart: number, n: number, his
   return { arrivee: p, cases, tours: 0 };
 }
 
+/**
+ * jet de dé en circuit : toutes les cases à n cases ou moins (en suivant les flèches), chacune avec le chemin le plus court ;
+ * les plus lointaines d'abord. Le joueur choisit celle où il veut aller.
+ */
+export function casesAtteignables(c: CircuitPlateau, depart: number, n: number): Trajet[] {
+  const chemin = new Map<number, number[]>([[depart, []]]);
+  let front = [depart];
+  for (let k = 0; k < Math.max(0, Math.round(n)) && front.length; k++) {
+    const suite: number[] = [];
+    for (const i of front) for (const j of c.suivantes[i] || []) if (!chemin.has(j)) { chemin.set(j, [...chemin.get(i)!, j]); suite.push(j); }
+    front = suite;
+  }
+  chemin.delete(depart);
+  return [...chemin].map(([arrivee, cases]) => ({ arrivee, cases, tours: cases.filter((x) => x === 0).length }))
+    .sort((a, b) => b.cases.length - a.cases.length);
+}
+
 /** toutes les cases où un recul de n peut mener (quel que soit le chemin par lequel le pion est venu) */
 export function arriveesArriere(c: CircuitPlateau, depart: number, n: number, prec = precedentesCircuit(c)): number[] {
   let couche = new Set([depart]);

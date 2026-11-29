@@ -408,9 +408,9 @@ function ChoixCible({ vue }: { vue: VueJoueur }) {
     // circuit : le chemin se sépare, le joueur choisit sa case (ici ou en touchant une case qui clignote sur le plateau)
     return (
       <motion.div initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="mt-4 w-full max-w-sm bg-[#d89e00] p-3">
-        <p className="text-xl font-black texte-ombre">{T.plateau.aToiChemin(ch.effet || 0)}</p>
+        <p className="text-xl font-black texte-ombre">{T.plateau.aToiChemin(ch.effet || 0, ch.jusqua)}</p>
         {restant != null && <p className="text-sm font-bold opacity-90">{T.plateau.tirage(Math.ceil(restant / 1000))}</p>}
-        <div className="mt-3 flex flex-col gap-2">
+        <div className={`mt-3 gap-2 ${(ch.destinations?.length || 0) > 4 ? 'grid grid-cols-2' : 'flex flex-col'}`}>
           {(ch.destinations || []).map((d) => (
             <button key={d} type="button" onClick={() => socket.emit('joueur:plateauChemin', d)}
               className="bg-white px-3 py-2.5 text-left font-black text-[#2a0a5c] shadow-[0_4px_0_rgba(0,0,0,.3)] active:translate-y-[2px]">

@@ -159,9 +159,9 @@ export const fr = {
     melangeCases: 'Les cases changent de place !', melangeTour: (n: number) => `Un pion a bouclé ${n} tour${n > 1 ? 's' : ''}`,
     melangeDepart: 'Un pion est repassé par le départ',
     // circuit (objectif « points ») : le chemin se sépare
-    choixChemin: (nom: string, n: number) => n > 0 ? `${nom} choisit sa case (${n} case${n > 1 ? 's' : ''})` : `${nom} choisit sa case`,
+    choixChemin: (nom: string, n: number, jusqua?: boolean) => n > 0 ? `${nom} choisit sa case (${jusqua ? 'jusqu’à ' : ''}${n} case${n > 1 ? 's' : ''})` : `${nom} choisit sa case`,
     choisirCase: 'Clique sur une case qui clignote, ou :',
-    aToiChemin: (n: number) => `Le chemin se sépare : où vas-tu (${n} case${n > 1 ? 's' : ''}) ?`,
+    aToiChemin: (n: number, jusqua?: boolean) => jusqua ? `Dé : ${n}. Choisis ta case (jusqu’à ${n} case${n > 1 ? 's' : ''})` : `Le chemin se sépare : où vas-tu (${n} case${n > 1 ? 's' : ''}) ?`,
     destination: (num: number, type: string) => `Case ${num} · ${type}`,
     passagesDepart: (n: number) => `${n} passage${n > 1 ? 's' : ''} au départ`
   },

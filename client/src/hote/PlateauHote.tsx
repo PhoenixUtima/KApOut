@@ -140,7 +140,7 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
         {chemin && (
           <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="panneau-couleur flex flex-col gap-2 p-3" style={{ ['--c' as any]: '#d89e00' }}>
             <div className="text-[2.2vmin] font-black leading-tight texte-ombre">
-              {T.plateau.choixChemin(pionChemin?.nom || '', chemin.effet || 0)}
+              {T.plateau.choixChemin(pionChemin?.nom || '', chemin.effet || 0, chemin.jusqua)}
               {restantChoix != null && <div className="text-[1.6vmin] font-bold opacity-90">{T.plateau.tirage(Math.ceil(restantChoix / 1000))}</div>}
             </div>
             {controles && (
