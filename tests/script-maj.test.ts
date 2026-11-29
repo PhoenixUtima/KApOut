@@ -1,19 +1,23 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawnSync } from 'child_process';
-import { SCRIPT } from '../app/src/majs';
+import { SCRIPT, lancerDetache, guillemets } from '../app/src/majs';
 
 const EXE = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'hostname.exe');
+const aEffacer: string[] = [];
+afterAll(() => { for (const d of aEffacer) fs.rmSync(d, { recursive: true, force: true }); });
 function lancer(args: string[]) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'kapout-script-'));
+  aEffacer.push(d);
   const s = path.join(d, 'maj.ps1');
   fs.writeFileSync(s, SCRIPT, 'utf8');
   return spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', s, '-Attendre', '999999', ...args], { encoding: 'utf8', timeout: 60000 });
 }
 function installation() {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'kapout base é-'));
+  aEffacer.push(base);
   const prog = path.join(base, 'programme');
   fs.mkdirSync(path.join(prog, 'profil'), { recursive: true });
   fs.copyFileSync(EXE, path.join(prog, 'KApOut.exe'));
@@ -66,4 +70,22 @@ describe.skipIf(process.platform !== 'win32')('script de mise à jour (Windows)'
     expect(fs.existsSync(exe + '.ancien')).toBe(false);
     expect(fs.existsSync(exe + '.nouveau')).toBe(false);
   }, 60000);
+});
+
+describe('lancement du script, indépendant de KApOut', () => {
+  it('guillemets : espaces, antislash final, guillemet', () => {
+    expect(guillemets('C:\\Mes Documents\\')).toBe('"C:\\Mes Documents\\\\"');
+    expect(guillemets('a"b')).toBe(String.raw`"a\"b"`);
+  });
+
+  it.skipIf(process.platform !== 'win32')('lancerDetache passe les arguments intacts (espaces, accents, apostrophe)', async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "kapout l'essai é "));
+    aEffacer.push(d);
+    const s = path.join(d, 'essai.ps1');
+    fs.writeFileSync(s, "param([string]$Sortie, [string]$Texte)\nSet-Content -LiteralPath $Sortie -Value $Texte -Encoding UTF8\n", 'utf8');
+    const sortie = path.join(d, 'sortie é.txt');
+    expect(lancerDetache(['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', s, '-Sortie', sortie, '-Texte', "l'été à 2 €"])).toBe(true);
+    for (let i = 0; i < 100 && !fs.existsSync(sortie); i++) await new Promise((r) => setTimeout(r, 150));
+    expect(fs.readFileSync(sortie, 'utf8').replace(/^\uFEFF/, '').trim()).toBe("l'été à 2 €");
+  }, 30000);
 });

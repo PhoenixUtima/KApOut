@@ -1,14 +1,14 @@
 // KApOut — mises à jour en un clic, depuis les « Releases » GitHub du dépôt public.
 // 1. verifier() : dernière release → version plus récente que celle-ci ?
 // 2. preparer() : télécharge le bon fichier selon l'installation, vérifie son SHA-256, le prépare (dossier décompressé…)
-// 3. appliquer() : lance un petit script PowerShell détaché qui attend la fermeture de KApOut, remplace le programme,
+// 3. appliquer() : lance un petit script PowerShell indépendant (lancerDetache) qui attend la fermeture de KApOut, remplace le programme,
 //    relance KApOut, et remet l'ancienne version en place si quelque chose échoue.
 // Les données (Donnees\, parametres.json) ne sont jamais touchées ; une copie des quiz est faite avant.
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 
@@ -145,8 +145,7 @@ export class MisesAJour {
     const journal = path.join(this.o.base, 'mise-a-jour.log');
     const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script,
       '-Attendre', String(process.pid), '-Mode', this.o.installation, '-Base', this.o.base, '-Exe', this.o.exe, '-Nouveau', this.pret.chemin, '-Journal', journal];
-    spawn('powershell.exe', args, { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    return true;
+    return lancerDetache(args);
   }
 
   /** copie Donnees\Quiz dans Donnees\Sauvegardes (les 5 dernières sont gardées) */
@@ -184,6 +183,27 @@ function sha256(f: string): Promise<string> {
     const h = crypto.createHash('sha256');
     fs.createReadStream(f).on('data', (c) => h.update(c)).on('error', ko).on('end', () => ok(h.digest('hex')));
   });
+}
+
+const POWERSHELL = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+/** argument entre guillemets pour une ligne de commande Windows (antislashs avant un guillemet doublés) */
+export const guillemets = (a: string) => '"' + a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1') + '"';
+
+/**
+ * lance PowerShell (arguments donnés) complètement séparé de KApOut, pour qu'il survive à sa fermeture.
+ * Piège vécu (v1.1.0) : lancé directement en « detached », PowerShell n'a pas de console et s'arrête aussitôt ; sans
+ * « detached », Windows le tue en même temps qu'Electron. On le fait donc créer par le service WMI (hors de l'arbre de
+ * processus de KApOut, dans la session de l'utilisateur), et à défaut par « cmd start ».
+ */
+export function lancerDetache(args: string[]): boolean {
+  const ligne = [POWERSHELL, ...args].map(guillemets).join(' ');
+  const cmd = `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${ligne.replace(/'/g, "''")}' }; exit [int]$r.ReturnValue`;
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { windowsHide: true, timeout: 30000 });
+  if (r.status === 0) return true;
+  try {
+    spawn('cmd.exe', ['/d', '/c', 'start', '""', '/b', POWERSHELL, ...args], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    return true;
+  } catch { return false; }
 }
 
 /** décompresse un .zip avec les outils de Windows (tar, sinon Expand-Archive) : aucune dépendance en plus */
