@@ -156,7 +156,14 @@ export const fr = {
     tonDuel: (adv: string) => `Duel contre ${adv} : le plus rapide gagne !`,
     // objectif « tours »
     finTour: 'Fin du tour : on repart du départ', dernierTour: 'Dernier tour !',
-    melangeCases: 'Les cases changent de place !', melangeTour: (n: number) => `Un pion a bouclé ${n} tour${n > 1 ? 's' : ''}`
+    melangeCases: 'Les cases changent de place !', melangeTour: (n: number) => `Un pion a bouclé ${n} tour${n > 1 ? 's' : ''}`,
+    melangeDepart: 'Un pion est repassé par le départ',
+    // circuit (objectif « points ») : le chemin se sépare
+    choixChemin: (nom: string, n: number) => n > 0 ? `${nom} choisit sa case (${n} case${n > 1 ? 's' : ''})` : `${nom} choisit sa case`,
+    choisirCase: 'Clique sur une case qui clignote, ou :',
+    aToiChemin: (n: number) => `Le chemin se sépare : où vas-tu (${n} case${n > 1 ? 's' : ''}) ?`,
+    destination: (num: number, type: string) => `Case ${num} · ${type}`,
+    passagesDepart: (n: number) => `${n} passage${n > 1 ? 's' : ''} au départ`
   },
   difficultes: { facile: 'Facile', moyen: 'Moyenne', difficile: 'Difficile' },
 
@@ -208,26 +215,37 @@ export const fr = {
     remplir: 'Attacher les questions dans l’ordre', vider: 'Détacher toutes les questions',
     cliquerCase: 'Clique sur une case pour la régler',
     difficulte: 'Difficulté de la case', difficulteAide: 'Sans question attachée, la case pioche d’abord parmi les questions de ce niveau.',
-    objectif: 'Objectif pour gagner', objectifType: { arrivee: 'Arriver le premier sur la dernière case', points: 'Atteindre un nombre de points', tours: 'Faire des tours de plateau (le pion repart du départ) : meilleur score quand un pion a fait N tours' },
+    objectif: 'Objectif pour gagner', objectifType: { arrivee: 'Arriver le premier sur la dernière case', points: 'Atteindre un nombre de points (plateau en circuit, sans arrivée)', tours: 'Faire des tours de plateau (le pion repart du départ) : meilleur score quand un pion a fait N tours' },
     pointsCible: 'Points à atteindre', toursMax: 'Nombre de tours de plateau', exacte: 'Il faut tomber pile sur l’arrivée (le surplus fait reculer)',
     recompenses: 'Récompense d’une bonne réponse', multiplicateur: 'Points ×', casesGagnees: 'Cases +',
     recompensesAide: 'Les points de la question sont multipliés selon la difficulté de la case. « Cases + » fait avancer le pion d’autant (0 par défaut : pas d’avance).',
     toutesCases: 'Mettre toutes les cases question en :', difficulteQuestion: 'Difficulté (jeu de plateau)',
     types: {
       depart: 'Départ', question: 'Question (joueur par joueur)', bonus: 'Bonus', malus: 'Malus', vide: 'Case libre', arrivee: 'Arrivée',
-      cible: 'Bonus / malus sur quelqu’un', vs: 'VS (duel)', tousRapide: 'Tout le monde : le plus rapide', tousBonnes: 'Tout le monde : bonnes réponses'
+      cible: 'Bonus / malus sur quelqu’un', vs: 'VS (duel)', tousRapide: 'Tout le monde : le plus rapide', tousBonnes: 'Tout le monde : bonnes réponses',
+      blindtest: 'Blind test'
     } as Record<string, string>,
     typesAide: {
       question: 'Seul le pion dont c’est le tour répond.',
       cible: 'Le joueur choisit sur son téléphone le pion qui avance (bonus) ou recule (malus).',
       vs: 'Le joueur affronte un autre pion : le plus rapide des deux à bien répondre gagne les points et la récompense. Le perdant ne gagne rien : il recule (objectif arrivée), perd 1/4 des points du gagnant (objectif points), ou les deux (objectif tours).',
       tousRapide: 'Tout le monde répond : seul le plus rapide à bien répondre marque et avance de la récompense.',
-      tousBonnes: 'Tout le monde répond : chaque bonne réponse marque ses points, mais personne n’avance.'
+      tousBonnes: 'Tout le monde répond : chaque bonne réponse marque ses points, mais personne n’avance.',
+      blindtest: 'Seul le pion dont c’est le tour répond, à un blind test du niveau de la case (les cases question ne tirent jamais de blind test).'
     } as Record<string, string>,
     sens: 'Effet', faitAvancer: 'Bonus (fait avancer)', faitReculer: 'Malus (fait reculer)',
     vsAdversaire: 'Adversaire des cases VS', vsChoix: 'Choisi par le joueur (sur son téléphone)', vsHasard: 'Tiré au hasard',
     vsRecul: 'Duel perdu : recul de 1 / 2 / 3 cases selon la difficulté (facile / moyenne / difficile).',
-    melangerCases: 'Mélanger les cases chaque fois qu’un pion est le premier à boucler un tour (départ et fin de tour restent en place)'
+    melangerCases: 'Mélanger les cases chaque fois qu’un pion est le premier à boucler un tour (départ et fin de tour restent en place)',
+    melangerCasesCircuit: 'Mélanger les cases chaque fois qu’un pion est le premier à repasser par le départ (le départ reste en place)',
+    // circuit (objectif « points »)
+    circuit: 'Circuit', circuitAide: 'Pas d’arrivée : on tourne sur l’anneau et on coupe par les traverses en suivant les flèches. Quand le chemin se sépare, le joueur choisit sa case sur son téléphone.',
+    circuitCases: (n: number) => `Nombre de cases (environ) : ${n}`, traverses: (n: number) => `Traverses (embranchements) : ${n}`,
+    nouveauTrace: 'Nouveau tracé (garde mes cases)', toutHasard: 'Nouveau tracé + cases au hasard',
+    casesHasard: 'Cases au hasard', casesHasardAide: 'Tire de nouvelles cases (types, difficultés, bonus / malus) sur le même tracé.',
+    conflits: (n: number) => `${n} case${n > 1 ? 's' : ''} bonus / malus mène${n > 1 ? 'nt' : ''} sur une autre case bonus / malus`,
+    conflitCase: 'L’effet de cette case peut faire tomber sur une autre case bonus / malus.',
+    corriger: 'Corriger (échange des cases)'
   },
   musiques: {
     musiqueQuestion: 'Musique de la question', selonPartie: 'Selon la bande originale de la partie',

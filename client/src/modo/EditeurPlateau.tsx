@@ -1,6 +1,10 @@
-// Onglet « Plateau » de l'éditeur : taille, cases (type, question attachée, bonus/malus), équipes, dé.
-import { useState } from 'react';
-import { type Quiz, type TypeCase, type ReglagePlateau, type Difficulte, DIFFICULTES, redimensionnerPlateau, COULEURS_EQUIPES, nouvelId, TYPES_CASE, estCaseQuestion } from '@kapout/shared';
+// Onglet « Plateau » de l'éditeur : taille (ou tracé du circuit pour l'objectif « points »), cases (type, question attachée,
+// bonus/malus), cases au hasard, équipes, dé.
+import { useEffect, useMemo, useState } from 'react';
+import {
+  type Quiz, type TypeCase, type ReglagePlateau, type Difficulte, DIFFICULTES, redimensionnerPlateau, COULEURS_EQUIPES, nouvelId, TYPES_CASE, estCaseQuestion,
+  estCircuit, changerObjectif, genererPlateauCircuit, casesAuHasardPlateau, conflitsEffets, corrigerConflits, CIRCUIT_MIN, CIRCUIT_MAX, TRAVERSES_MAX
+} from '@kapout/shared';
 import { T } from '../i18n';
 import { Plateau, Losanges, COULEUR_DIFFICULTE } from '../composants/Plateau';
 import { Icone } from '../composants/Icone';
@@ -15,7 +19,14 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
   const majCase = (i: number, c: Partial<ReglagePlateau['cases'][number]>) => maj((p) => ({ ...p, cases: p.cases.map((x, k) => (k === i ? { ...x, ...c } : x)) }));
   const nb = pl.cases.length;
   const c = sel != null ? pl.cases[sel] : null;
-  const fixe = sel === 0 || sel === nb - 1;
+  const circuit = estCircuit(pl);
+  const fixe = sel === 0 || (!circuit && sel === nb - 1);
+  const tirage = { blindTest: quiz.questions.some((q) => q.type === 'blindtest') };
+  const conflits = useMemo(() => conflitsEffets(pl), [pl]);
+  const [cibleCases, setCibleCases] = useState(Math.max(CIRCUIT_MIN, nb));
+  const [traverses, setTraverses] = useState(2);
+  // quiz « points » enregistré avant les circuits : il passe en circuit (avec ses cases) à l'ouverture
+  useEffect(() => { if (pl.objectif.type === 'points' && !circuit) maj((p) => changerObjectif(p, 'points', tirage)); }, [pl.objectif.type, circuit]); // eslint-disable-line
   const titreQ = (id?: string | null) => { const i = quiz.questions.findIndex((x) => x.id === id); return i < 0 ? null : `${i + 1}. ${quiz.questions[i].texte || '…'}`; };
 
   return (
@@ -23,7 +34,7 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
       <section className="defile flex min-w-0 flex-1 flex-col items-center gap-3 overflow-auto bg-[#2a0f55] p-6 text-white">
         <p className="text-sm font-bold opacity-80">{T.plateauEditeur.cliquerCase}</p>
         <div className="w-full max-w-5xl">
-          <Plateau colonnes={pl.colonnes} selection={sel} onCase={setSel} boucle={pl.objectif.type === 'tours'}
+          <Plateau colonnes={pl.colonnes} circuit={circuit ? pl.circuit : null} selection={sel} onCase={setSel} boucle={pl.objectif.type === 'tours'}
             cases={pl.cases.map((x) => ({ type: x.type, effet: x.effet, libelle: x.libelle, aQuestion: !!x.questionId, difficulte: estCaseQuestion(x.type) ? x.difficulte || 'moyen' : undefined }))} />
         </div>
       </section>
@@ -37,6 +48,7 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
               onChange={(e) => { const t = e.target.value as TypeCase; majCase(sel, { type: t, effet: t === 'bonus' ? Math.abs(c.effet || 2) : t === 'malus' ? -Math.abs(c.effet || 2) : t === 'cible' ? (c.effet || -2) : undefined }); }}>
               {TYPES.filter((t) => fixe || (t !== 'depart' && t !== 'arrivee')).map((t) => <option key={t} value={t}>{T.plateauEditeur.types[t]}</option>)}
             </select>
+            {conflits.includes(sel) && <p className="-mt-2 mb-3 border-l-4 border-k-rouge bg-red-50 px-2 py-1 text-xs font-bold text-k-rouge">{T.plateauEditeur.conflitCase}</p>}
             {T.plateauEditeur.typesAide[c.type] && <p className="-mt-2 mb-3 text-xs font-bold text-gray-400">{T.plateauEditeur.typesAide[c.type]}</p>}
             {c.type === 'cible' && (
               <>
@@ -84,7 +96,7 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
           <div className="flex flex-col gap-1.5">
             {(['arrivee', 'points', 'tours'] as const).map((t) => (
               <label key={t} className={'flex cursor-pointer items-center gap-2 border-2 px-2.5 py-2 text-sm font-bold ' + (pl.objectif.type === t ? 'border-k-violet bg-k-violet/5' : 'border-gray-200')}>
-                <input type="radio" name="objectif" checked={pl.objectif.type === t} onChange={() => maj((p) => ({ ...p, objectif: { ...p.objectif, type: t } }))} />
+                <input type="radio" name="objectif" checked={pl.objectif.type === t} onChange={() => { maj((p) => changerObjectif(p, t, tirage)); setSel(null); }} />
                 {T.plateauEditeur.objectifType[t]}
               </label>
             ))}
@@ -97,12 +109,19 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
             <label className="mt-2 flex items-center justify-between gap-2 text-sm font-bold">{T.plateauEditeur.toursMax}
               <input type="number" min={1} max={200} className="champ !w-28" value={pl.objectif.tours} onChange={(e) => maj((p) => ({ ...p, objectif: { ...p.objectif, tours: Math.max(1, Math.min(200, +e.target.value || 1)) } }))} /></label>
           )}
-          {pl.objectif.type === 'tours' && (
+          {(pl.objectif.type === 'tours' || circuit) && (
             <label className="mt-2 flex items-start gap-2 text-sm font-bold"><input type="checkbox" className="mt-0.5" checked={pl.melangerCases} onChange={(e) => maj((p) => ({ ...p, melangerCases: e.target.checked }))} />
-              {T.plateauEditeur.melangerCases}</label>
+              {circuit ? T.plateauEditeur.melangerCasesCircuit : T.plateauEditeur.melangerCases}</label>
           )}
-          <label className="mt-2 flex items-start gap-2 text-sm font-bold"><input type="checkbox" className="mt-0.5" checked={pl.objectif.arriveeExacte} onChange={(e) => maj((p) => ({ ...p, objectif: { ...p.objectif, arriveeExacte: e.target.checked } }))} /> {T.plateauEditeur.exacte}</label>
+          {!circuit && <label className="mt-2 flex items-start gap-2 text-sm font-bold"><input type="checkbox" className="mt-0.5" checked={pl.objectif.arriveeExacte} onChange={(e) => maj((p) => ({ ...p, objectif: { ...p.objectif, arriveeExacte: e.target.checked } }))} /> {T.plateauEditeur.exacte}</label>}
         </Bloc>
+
+        {conflits.length > 0 && (
+          <div className="mb-5 border-l-4 border-k-rouge bg-red-50 p-2 text-sm font-bold text-k-rouge">
+            {T.plateauEditeur.conflits(conflits.length)}
+            <button className="btn btn-gris mt-2 w-full !py-1.5 text-xs" onClick={() => maj((p) => ({ ...p, cases: corrigerConflits(p) }))}>{T.plateauEditeur.corriger}</button>
+          </div>
+        )}
 
         <Bloc titre={T.plateauEditeur.recompenses}>
           <table className="w-full text-sm">
@@ -128,16 +147,33 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
           </div>
         </Bloc>
 
-        <Bloc titre={T.plateauEditeur.taille}>
-          <div className="flex items-center gap-2">
-            <input type="range" min={6} max={100} value={nb} className="curseur-k clair flex-1" onChange={(e) => { maj((p) => redimensionnerPlateau(p, +e.target.value)); setSel(null); }} />
-            <input type="number" min={6} max={100} className="champ !w-20" value={nb} onChange={(e) => maj((p) => redimensionnerPlateau(p, +e.target.value || 6))} />
-          </div>
-        </Bloc>
-        <Bloc titre={T.plateauEditeur.colonnes}>
-          <input type="number" min={3} max={14} className="champ" value={pl.colonnes} onChange={(e) => maj((p) => ({ ...p, colonnes: Math.max(3, Math.min(14, +e.target.value || 3)) }))} />
-        </Bloc>
+        {circuit ? (
+          <Bloc titre={T.plateauEditeur.circuit}>
+            <p className="mb-2 text-xs font-bold text-gray-400">{T.plateauEditeur.circuitAide}</p>
+            <label className="mb-1 block text-sm font-bold">{T.plateauEditeur.circuitCases(cibleCases)}</label>
+            <input type="range" min={CIRCUIT_MIN} max={CIRCUIT_MAX} value={cibleCases} className="curseur-k clair mb-2 w-full" onChange={(e) => setCibleCases(+e.target.value)} />
+            <label className="mb-1 block text-sm font-bold">{T.plateauEditeur.traverses(traverses)}</label>
+            <input type="range" min={0} max={TRAVERSES_MAX} value={traverses} className="curseur-k clair mb-2 w-full" onChange={(e) => setTraverses(+e.target.value)} />
+            <div className="flex flex-col gap-1.5">
+              <button className="btn btn-violet !py-2 text-sm" onClick={() => { maj((p) => genererPlateauCircuit(p, { cases: cibleCases, traverses, garder: true, ...tirage })); setSel(null); }}>{T.plateauEditeur.nouveauTrace}</button>
+              <button className="btn btn-gris !py-2 text-sm" onClick={() => { maj((p) => genererPlateauCircuit(p, { cases: cibleCases, traverses, garder: false, ...tirage })); setSel(null); }}>{T.plateauEditeur.toutHasard}</button>
+            </div>
+          </Bloc>
+        ) : (
+          <>
+            <Bloc titre={T.plateauEditeur.taille}>
+              <div className="flex items-center gap-2">
+                <input type="range" min={6} max={100} value={nb} className="curseur-k clair flex-1" onChange={(e) => { maj((p) => redimensionnerPlateau(p, +e.target.value)); setSel(null); }} />
+                <input type="number" min={6} max={100} className="champ !w-20" value={nb} onChange={(e) => maj((p) => redimensionnerPlateau(p, +e.target.value || 6))} />
+              </div>
+            </Bloc>
+            <Bloc titre={T.plateauEditeur.colonnes}>
+              <input type="number" min={3} max={14} className="champ" value={pl.colonnes} onChange={(e) => maj((p) => ({ ...p, colonnes: Math.max(3, Math.min(14, +e.target.value || 3)) }))} />
+            </Bloc>
+          </>
+        )}
         <div className="mb-5 flex flex-col gap-2">
+          <button className="btn btn-gris !py-2 text-sm" title={T.plateauEditeur.casesHasardAide} onClick={() => { maj((p) => casesAuHasardPlateau(p, tirage)); setSel(null); }}>{T.plateauEditeur.casesHasard}</button>
           <button className="btn btn-gris !py-2 text-sm" onClick={() => {
             let k = 0;
             maj((p) => ({ ...p, cases: p.cases.map((x) => (estCaseQuestion(x.type) && k < quiz.questions.length ? { ...x, questionId: quiz.questions[k++].id } : x)) }));

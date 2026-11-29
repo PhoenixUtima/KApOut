@@ -104,12 +104,13 @@ export interface Question {
  * question = case « joueur par joueur » (seul le pion dont c'est le tour répond) · cible = bonus / malus que le joueur
  * applique à un pion de son choix · vs = duel contre un autre pion · tousRapide = tout le monde répond, seul le plus
  * rapide à bien répondre gagne · tousBonnes = tout le monde répond, toutes les bonnes réponses gagnent les points (pas d'avance)
+ * · blindtest = comme question, mais avec un blind test du niveau de la case (les autres cases n'en tirent jamais)
  * (une version plus ancienne lit les types inconnus comme des cases question)
  */
-export type TypeCase = 'depart' | 'question' | 'bonus' | 'malus' | 'vide' | 'arrivee' | 'cible' | 'vs' | 'tousRapide' | 'tousBonnes';
-export const TYPES_CASE: TypeCase[] = ['depart', 'question', 'bonus', 'malus', 'cible', 'vs', 'tousRapide', 'tousBonnes', 'vide', 'arrivee'];
+export type TypeCase = 'depart' | 'question' | 'bonus' | 'malus' | 'vide' | 'arrivee' | 'cible' | 'vs' | 'tousRapide' | 'tousBonnes' | 'blindtest';
+export const TYPES_CASE: TypeCase[] = ['depart', 'question', 'blindtest', 'bonus', 'malus', 'cible', 'vs', 'tousRapide', 'tousBonnes', 'vide', 'arrivee'];
 /** cases qui posent une question (elles ont une difficulté) */
-export const CASES_QUESTION: TypeCase[] = ['question', 'vs', 'tousRapide', 'tousBonnes'];
+export const CASES_QUESTION: TypeCase[] = ['question', 'vs', 'tousRapide', 'tousBonnes', 'blindtest'];
 export const estCaseQuestion = (t: TypeCase | undefined) => !!t && CASES_QUESTION.includes(t);
 export type Difficulte = 'facile' | 'moyen' | 'difficile';
 export const DIFFICULTES: Difficulte[] = ['facile', 'moyen', 'difficile'];
@@ -132,14 +133,29 @@ export const FORMES_PION = ['classique', 'cheval', 'voiture', 'meeple', 'd20', '
 export type FormePion = typeof FORMES_PION[number];
 export const estFormePion = (x: unknown): x is FormePion => (FORMES_PION as readonly unknown[]).includes(x);
 
+/**
+ * objectif « points » : plateau en circuit (pas d'arrivée), façon anneau + traverses. Les cases sont posées sur une grille
+ * largeur × hauteur ; on avance en suivant les flèches (suivantes) et, à un embranchement, le joueur choisit sa case.
+ * Les cases de l'anneau viennent d'abord (0 = départ, sens des aiguilles d'une montre), puis celles des traverses.
+ */
+export interface CircuitPlateau {
+  largeur: number;
+  hauteur: number;
+  positions: { x: number; y: number }[];
+  /** cases où l'on peut aller depuis la case i (plusieurs = embranchement) */
+  suivantes: number[][];
+}
+
 export interface ReglagePlateau {
   colonnes: number;            // largeur de la grille (le chemin serpente)
+  /** objectif « points » : tracé du circuit (ignoré par les autres objectifs) */
+  circuit?: CircuitPlateau | null;
   cases: CasePlateau[];        // la taille du plateau = cases.length
   equipes: { actif: boolean; liste: Equipe[] };
   de: { actif: boolean; faces: number };
   /** case VS : l'adversaire est choisi par le joueur (sur son téléphone) ou tiré au hasard */
   vsAdversaire: 'choix' | 'hasard';
-  /** objectif « tours » : les cases (hors départ / arrivée) changent de place chaque fois qu'un pion est le premier à boucler un tour */
+  /** objectif « tours » (et circuit) : les cases (hors départ / arrivée) changent de place chaque fois qu'un pion est le premier à boucler un tour */
   melangerCases: boolean;
   /** condition de victoire */
   objectif: ObjectifPlateau;
@@ -150,7 +166,7 @@ export interface ReglagePlateau {
 }
 
 /**
- * arrivee : le premier sur la dernière case gagne · points : le premier à N points ·
+ * arrivee : le premier sur la dernière case gagne · points : le premier à N points (plateau en circuit, sans arrivée) ·
  * tours : le plateau est une boucle (après la dernière case on repart du départ) ; quand un pion a fait N tours,
  * le meilleur score gagne
  */

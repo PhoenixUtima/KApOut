@@ -1,7 +1,7 @@
 // KApOut — événements Socket.IO (liste typée, partagée entre serveur et interfaces).
 // Principe : le serveur fait autorité. Il envoie à chacun une « vue » complète de ce qu'il doit afficher
 // (événement `etat`), recalculée à chaque changement. Une reconnexion = on renvoie la vue, rien d'autre.
-import type { Media, ModeJeu, Points, TypeQuestion, TypeCase, Equipe, Difficulte, ObjectifPlateau, FormePion, SourceAudio, ModeBlindTest, DevinerBlindTest } from './types';
+import type { Media, ModeJeu, Points, TypeQuestion, TypeCase, Equipe, Difficulte, ObjectifPlateau, FormePion, CircuitPlateau, SourceAudio, ModeBlindTest, DevinerBlindTest } from './types';
 import type { Playlist } from './musiques';
 import type { ReponseJoueur } from './regles';
 
@@ -90,8 +90,12 @@ export type CaseVue = { type: TypeCase; effet?: number; libelle?: string; aQuest
 
 /** qui répond à la question en cours (selon la case) */
 export type ModeQuestionPlateau = 'actif' | 'vs' | 'tousRapide' | 'tousBonnes';
-/** le joueur dont c'est le tour doit choisir un pion : cible d'un bonus / malus, ou adversaire d'un duel */
-export interface ChoixPlateau { type: 'cible' | 'vs'; pion: string; effet?: number; cibles: string[]; fin: number | null }
+/**
+ * choix en attente : pion visé par un bonus / malus (cible), adversaire d'un duel (vs), ou case où aller quand le chemin
+ * se sépare (chemin : circuit de l'objectif « points » ; effet = nombre de cases, destinations = cases possibles).
+ * pion = celui qui choisit (pour un chemin : le pion qui se déplace).
+ */
+export interface ChoixPlateau { type: 'cible' | 'vs' | 'chemin'; pion: string; effet?: number; cibles: string[]; destinations?: number[]; fin: number | null }
 /** conséquences d'une question sur le plateau (appliquées par les règles automatiques, sinon par l'animateur) */
 export interface ResultatPlateau {
   pion: string; correcte: boolean | null; difficulte: Difficulte; cases: number;
@@ -106,6 +110,8 @@ export interface ResultatPlateau {
 
 export interface EtatPlateau {
   colonnes: number;
+  /** objectif « points » : tracé du circuit (sinon chemin en serpentin) */
+  circuit: CircuitPlateau | null;
   cases: CaseVue[];
   pions: PionPlateau[];
   actif: string | null;          // pion dont c'est le tour
@@ -201,7 +207,7 @@ export interface VueJoueur {
   plateau?: {
     position: number; nbCases: number; actif: boolean; nomActif?: string; gagnant?: string | null; difficulte?: Difficulte | null;
     /** de quoi dessiner le plateau sur le téléphone */
-    colonnes: number; cases: CaseVue[]; pions: PionPlateau[]; monPion: string | null; actifId: string | null;
+    colonnes: number; circuit: CircuitPlateau | null; cases: CaseVue[]; pions: PionPlateau[]; monPion: string | null; actifId: string | null;
     boucle: boolean; forme: FormePion; melange?: number; dernierTour?: boolean;
     /** choix en attente : moi = c'est à ce joueur de choisir */
     choix?: (ChoixPlateau & { moi: boolean; nomPion: string }) | null;
@@ -234,6 +240,8 @@ export interface ClientVersServeur {
   'joueur:pion': (forme: FormePion) => void;
   /** case cible / VS : le joueur dont c'est le tour choisit un pion */
   'joueur:plateauCible': (pionId: string) => void;
+  /** circuit : case choisie quand le chemin se sépare */
+  'joueur:plateauChemin': (position: number) => void;
   /** blind test, mode buzzer : un seul buzz par carte */
   'joueur:buzz': (p: { index: number }, ack: Ack<{ rang: number }>) => void;
   /* animateur (clé de l'appli obligatoire à la connexion) */
@@ -266,6 +274,9 @@ export interface ClientVersServeur {
   'hote:plateauQuestion': (p: { questionId?: string | null }) => void;
   /** l'animateur choisit à la place du joueur (cible / adversaire) */
   'hote:plateauCible': (pionId: string) => void;
+  'hote:plateauChemin': (position: number) => void;
+  /** circuit, sans règles automatiques : avancer (ou reculer) un pion de n cases en suivant les flèches */
+  'hote:plateauAvancer': (p: { pionId: string; cases: number }) => void;
 }
 
 export interface DonneesSocket { role?: 'hote' | 'joueur'; pin?: string; joueurId?: string }

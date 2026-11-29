@@ -4,6 +4,7 @@ import { ficheMusique, PLAYLISTS } from './musiques';
 import type { Question, Points, Quiz, TypeQuestion, ReglagePlateau, CasePlateau, Equipe, Media, Difficulte, ObjectifPlateau, ReponseBlindTest, TypeCase } from './types';
 import { blindTestParDefaut, nettoyerBlindTest, evaluerLibre, aDeviner, QUESTION_BLINDTEST_DEFAUT } from './blindtest';
 import { FORMAT_QUIZ, TEMPS_POSSIBLES, TYPES_CASE, estCaseQuestion } from './types';
+import { nettoyerCircuit, estCircuit, casesPourCircuit, corrigerConflits } from './circuit';
 
 /* ---------------- points ---------------- */
 
@@ -245,14 +246,14 @@ export function plateauParDefaut(nbCases = 24): ReglagePlateau {
     if (i === 0) type = 'depart';
     else if (i === nbCases - 1) type = 'arrivee';
     else if (i % 7 === 4) type = 'bonus';
-    else if (i % 9 === 6) type = 'malus';
+    else if (i % 9 === 7) type = 'malus';   // jamais là où mène un bonus (et inversement)
     else if (i % 11 === 8) type = 'vs';
     else if (i % 13 === 10) type = 'tousRapide';
     else if (i % 17 === 13) type = 'cible';
     cases.push({ type, questionId: null, effet: type === 'bonus' ? 2 : type === 'malus' || type === 'cible' ? -2 : undefined, difficulte: estCaseQuestion(type) ? (i % 5 === 3 ? 'difficile' : i % 3 === 1 ? 'facile' : 'moyen') : undefined });
   }
   const equipes: Equipe[] = ['Rouge', 'Bleue', 'Jaune', 'Verte'].map((n, i) => ({ id: 'e' + (i + 1), nom: 'Équipe ' + n, couleur: COULEURS_EQUIPES[i] }));
-  return { colonnes: 8, cases, equipes: { actif: false, liste: equipes }, de: { actif: true, faces: 6 }, vsAdversaire: 'choix', melangerCases: false, objectif: { ...OBJECTIF_DEFAUT }, recompenses: structuredClone(RECOMPENSES_DEFAUT), auto: true };
+  return { colonnes: 8, circuit: null, cases, equipes: { actif: false, liste: equipes }, de: { actif: true, faces: 6 }, vsAdversaire: 'choix', melangerCases: false, objectif: { ...OBJECTIF_DEFAUT }, recompenses: structuredClone(RECOMPENSES_DEFAUT), auto: true };
 }
 
 /** Change la taille du plateau en gardant ce qui existe (la dernière case reste l'arrivée). */
@@ -399,9 +400,11 @@ export function normaliserQuiz(x: any): Quiz {
         difficulte: estDifficulte(c?.difficulte) ? c.difficulte : undefined
       };
     }) : d.cases;
+    const casesOk = cases.length >= 6 ? cases : d.cases;
     let pl: ReglagePlateau = {
       colonnes: Math.max(3, Math.min(14, Math.round(num(p.colonnes, d.colonnes)))),
-      cases: cases.length >= 6 ? cases : d.cases,
+      circuit: nettoyerCircuit(p.circuit, casesOk.length),
+      cases: casesOk,
       equipes: {
         actif: !!p.equipes?.actif,
         liste: Array.isArray(p.equipes?.liste) && p.equipes.liste.length >= 2
@@ -423,7 +426,8 @@ export function normaliserQuiz(x: any): Quiz {
         cases: Math.max(0, Math.min(20, Math.round(num(p.recompenses?.[k]?.cases, RECOMPENSES_DEFAUT[k].cases))))
       }])) as ReglagePlateau['recompenses']
     };
-    pl = redimensionnerPlateau(pl, pl.cases.length);
+    // objectif « points » avec un tracé : circuit sans arrivée ; sinon chemin en serpentin terminé par l'arrivée
+    pl = estCircuit(pl) ? { ...pl, cases: casesPourCircuit(pl.cases) } : redimensionnerPlateau(pl, pl.cases.length);
     q.plateau = pl;
   } else if (q.mode === 'plateau') q.plateau = plateauParDefaut();
   return q;

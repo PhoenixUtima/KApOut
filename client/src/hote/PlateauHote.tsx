@@ -1,10 +1,10 @@
 // Mode jeu de plateau : le plateau, les pions, l'objectif, et (dans l'appli) les commandes du modérateur.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { caseApresDeplacement, estCaseQuestion } from '@kapout/shared';
 import { useRestant } from '../lib/horloge';
 import { T } from '../i18n';
-import { Plateau, Losanges } from '../composants/Plateau';
+import { Plateau, Losanges, geometriePlateau } from '../composants/Plateau';
 import { Pion } from '../composants/Pion';
 import * as sons from '../lib/sons';
 import type { PropsEcran } from './Ecran';
@@ -53,10 +53,16 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
   const nb = pl.cases.length;
   const o = pl.objectif;
   const boucle = o.type === 'tours';
+  const circuit = pl.circuit;
+  const geo = useMemo(() => geometriePlateau(nb, pl.colonnes, circuit), [nb, pl.colonnes, circuit]);
   const deplacer = (pos: number) => { if (controles && actif) socket.emit('hote:plateauDeplacer', { pionId: actif.id, position: pos }); };
+  /** une case en avant / en arrière : en circuit, en suivant les flèches (l'anneau d'abord) */
+  const voisine = (pos: number, sens: 1 | -1) => (circuit ? (sens > 0 ? geo.suiv[pos]?.[0] : geo.prec[pos]?.[0]) ?? pos : pos + sens);
   /** le pion va case par case jusqu'à la case (règles automatiques : la case décide ensuite) */
   const aller = (pos: number) => { if (controles && actif) socket.emit('hote:plateauAller', { pionId: actif.id, position: pos }); };
-  const avancer = (n: number) => actif && aller(caseApresDeplacement(actif.position, n, nb, o.arriveeExacte, boucle));
+  /** circuit : le serveur suit les flèches (et demande la case si le chemin se sépare) */
+  const avancerCircuit = (id: string, n: number) => { if (controles) socket.emit('hote:plateauAvancer', { pionId: id, cases: n }); };
+  const avancer = (n: number) => actif && (circuit ? avancerCircuit(actif.id, n) : aller(caseApresDeplacement(actif.position, n, nb, o.arriveeExacte, boucle)));
   const lancerPhysique = (e: React.FormEvent) => {
     e.preventDefault();
     const v = Math.round(Number(valeurPhysique));
@@ -82,11 +88,14 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
   const bougerPion = (id: string, cases: number) => {
     const p = pl.pions.find((x) => x.id === id);
     if (!p || !controles) return;
+    if (circuit) return avancerCircuit(id, cases);
     if (cases > 0) socket.emit('hote:plateauAller', { pionId: id, position: caseApresDeplacement(p.position, cases, nb, o.arriveeExacte, boucle) });
     else socket.emit('hote:plateauDeplacer', { pionId: id, position: Math.max(0, p.position + cases) });
   };
   // case cible / VS : le choix en attente (ou, sans règles automatiques, l'animateur choisit directement)
   const ch = pl.choix;
+  const chemin = ch?.type === 'chemin' ? ch : null;
+  const pionChemin = chemin ? pl.pions.find((p) => p.id === chemin.pion) : null;
   const restantChoix = useRestant(ch?.fin ?? null);
   const choixManuel = !ch && !pl.auto && controles && actif && caseActive && (caseActive.type === 'cible' || caseActive.type === 'vs')
     ? pl.pions.filter((p) => (caseActive.type === 'cible' && (caseActive.effet || 0) > 0) || p.id !== actif.id) : null;
@@ -96,9 +105,9 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
   return (
     <div className="relative flex min-h-0 flex-1 gap-[2vmin] p-[2vmin]">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center">
-        <div className="w-full" style={{ maxWidth: `calc((100vh - 8vmin) * ${pl.colonnes} / ${Math.ceil(nb / pl.colonnes)})` }}>
+        <div className="w-full" style={{ maxWidth: `calc((100vh - 8vmin) * ${geo.largeur} / ${geo.hauteur})` }}>
           <div className="plateau-socle p-[1.4vmin]">
-            <Plateau colonnes={pl.colonnes} cases={pl.cases} pions={pl.pions} actif={pl.actif} boucle={boucle} dernierTour={pl.dernierTour} melange={pl.melange?.id}
+            <Plateau colonnes={pl.colonnes} circuit={circuit} proposees={chemin?.destinations} onCase={controles && chemin ? (i) => socket.emit('hote:plateauChemin', i) : undefined} cases={pl.cases} pions={pl.pions} actif={pl.actif} boucle={boucle} dernierTour={pl.dernierTour} melange={pl.melange?.id}
               onCaseDouble={controles ? aller : undefined} onPion={controles ? (id) => socket.emit('hote:plateauActif', id) : undefined} />
           </div>
         </div>
@@ -128,7 +137,28 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
           </motion.div>
         )}
 
-        {(ch || pionsChoix?.length) && actif ? (
+        {chemin && (
+          <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="panneau-couleur flex flex-col gap-2 p-3" style={{ ['--c' as any]: '#d89e00' }}>
+            <div className="text-[2.2vmin] font-black leading-tight texte-ombre">
+              {T.plateau.choixChemin(pionChemin?.nom || '', chemin.effet || 0)}
+              {restantChoix != null && <div className="text-[1.6vmin] font-bold opacity-90">{T.plateau.tirage(Math.ceil(restantChoix / 1000))}</div>}
+            </div>
+            {controles && (
+              <>
+                <div className="text-xs font-bold opacity-90">{T.plateau.choisirCase}</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(chemin.destinations || []).map((d) => (
+                    <button key={d} className="btn btn-blanc !px-2 !py-1.5 text-sm" onClick={() => socket.emit('hote:plateauChemin', d)}>
+                      {T.plateau.destination(d + 1, T.plateauEditeur.types[pl.cases[d]?.type] || '')}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </motion.div>
+        )}
+
+        {!chemin && (ch || pionsChoix?.length) && actif ? (
           <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="panneau-couleur flex flex-col gap-2 p-3" style={{ ['--c' as any]: (ch?.type ?? caseActive?.type) === 'vs' ? '#ef7a1a' : '#8e3fd6' }}>
             {ch && (
               <div className="text-[2.2vmin] font-black leading-tight texte-ombre">
@@ -188,12 +218,12 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
               );
             })}
             <div className="flex gap-2">
-              <button className="btn btn-noir flex-1 !py-2" title={T.plateau.reculer} onClick={() => deplacer(actif.position - 1)}>−1</button>
-              <button className="btn btn-noir flex-1 !py-2" title={T.plateau.avancer1} onClick={() => deplacer(actif.position + 1)}>+1</button>
+              <button className="btn btn-noir flex-1 !py-2" title={T.plateau.reculer} onClick={() => deplacer(voisine(actif.position, -1))}>−1</button>
+              <button className="btn btn-noir flex-1 !py-2" title={T.plateau.avancer1} onClick={() => deplacer(voisine(actif.position, 1))}>+1</button>
             </div>
             {pl.auto && <p className="text-xs font-bold opacity-80">{T.plateau.reglesAuto}</p>}
             {!pl.auto && caseActive && (caseActive.type === 'bonus' || caseActive.type === 'malus') && caseActive.effet ? (
-              <button className="btn btn-blanc !py-2 text-sm" onClick={() => (caseActive.effet! > 0 ? avancer(caseActive.effet!) : deplacer(actif.position + caseActive.effet!))}>
+              <button className="btn btn-blanc !py-2 text-sm" onClick={() => (caseActive.effet! > 0 || circuit ? avancer(caseActive.effet!) : deplacer(actif.position + caseActive.effet!))}>
                 {caseActive.type === 'bonus' ? T.plateau.bonus(caseActive.effet) : T.plateau.malus(caseActive.effet)} · {T.plateau.appliquer}
               </button>
             ) : null}
@@ -225,7 +255,7 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
           <motion.div key={'m' + melangeAff.id} initial={{ scale: 0.4, opacity: 0, rotate: -6 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} exit={{ opacity: 0, y: -20 }}
             className="pointer-events-none absolute left-1/2 top-[30%] z-30 -translate-x-1/2 panneau-couleur px-[4vmin] py-[2vmin] text-center" style={{ ['--c' as any]: '#2d9cdb' }}>
             <div className="text-[4.5vmin] font-black leading-tight texte-ombre">{T.plateau.melangeCases}</div>
-            <div className="text-[2.2vmin] font-bold opacity-90">{T.plateau.melangeTour(melangeAff.tour)}</div>
+            <div className="text-[2.2vmin] font-bold opacity-90">{circuit ? T.plateau.melangeDepart : T.plateau.melangeTour(melangeAff.tour)}</div>
           </motion.div>
         )}
       </AnimatePresence>

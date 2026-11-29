@@ -404,6 +404,23 @@ function ChoixCible({ vue }: { vue: VueJoueur }) {
   const ch = p.choix!;
   const restant = useRestant(ch.fin);
   if (!ch.moi) return <p className="mt-3 bg-black/25 px-4 py-2 font-black">{T.plateau.attenteChoix(ch.nomPion)}</p>;
+  if (ch.type === 'chemin') {
+    // circuit : le chemin se sépare, le joueur choisit sa case (ici ou en touchant une case qui clignote sur le plateau)
+    return (
+      <motion.div initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="mt-4 w-full max-w-sm bg-[#d89e00] p-3">
+        <p className="text-xl font-black texte-ombre">{T.plateau.aToiChemin(ch.effet || 0)}</p>
+        {restant != null && <p className="text-sm font-bold opacity-90">{T.plateau.tirage(Math.ceil(restant / 1000))}</p>}
+        <div className="mt-3 flex flex-col gap-2">
+          {(ch.destinations || []).map((d) => (
+            <button key={d} type="button" onClick={() => socket.emit('joueur:plateauChemin', d)}
+              className="bg-white px-3 py-2.5 text-left font-black text-[#2a0a5c] shadow-[0_4px_0_rgba(0,0,0,.3)] active:translate-y-[2px]">
+              {T.plateau.destination(d + 1, T.plateauEditeur.types[p.cases[d]?.type] || '')}
+            </button>
+          ))}
+        </div>
+      </motion.div>
+    );
+  }
   return (
     <motion.div initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="mt-4 w-full max-w-sm p-3" style={{ background: ch.type === 'vs' ? '#ef7a1a' : '#8e3fd6' }}>
       <p className="text-xl font-black texte-ombre">{ch.type === 'vs' ? T.plateau.aToiVs : T.plateau.aToiCible(ch.effet || 0)}</p>
@@ -422,7 +439,9 @@ function ChoixCible({ vue }: { vue: VueJoueur }) {
 }
 
 function EcranPlateau({ vue }: { vue: VueJoueur }) {
+  const socket = useMemo(() => socketJoueur(), []);
   const p = vue.plateau;
+  const chemin = p?.choix?.type === 'chemin' ? p.choix : null;
   const r = vue.resultat;
   const [choix, setChoix] = useState(false);
   return (
@@ -439,7 +458,8 @@ function EcranPlateau({ vue }: { vue: VueJoueur }) {
           <p className="mt-2 font-black opacity-90">{T.joueur.caseActuelle(p.position + 1, p.nbCases)}</p>
           {/* le plateau en petit : où en est tout le monde (son pion est repéré par une flèche) */}
           <div className="plateau-socle mt-3 w-full max-w-md p-1.5">
-            <Plateau colonnes={p.colonnes} cases={p.cases} pions={p.pions} actif={p.actifId} moi={p.monPion} boucle={p.boucle} dernierTour={p.dernierTour} melange={p.melange} />
+            <Plateau colonnes={p.colonnes} circuit={p.circuit} cases={p.cases} pions={p.pions} actif={p.actifId} moi={p.monPion} boucle={p.boucle} dernierTour={p.dernierTour} melange={p.melange}
+              proposees={chemin?.destinations} onCase={chemin?.moi ? (i) => { if (chemin.destinations?.includes(i)) socket.emit('joueur:plateauChemin', i); } : undefined} />
           </div>
         </>
       )}

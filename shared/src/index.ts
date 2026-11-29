@@ -6,3 +6,4 @@ export * from './musiques';
 export * from './ia';
 export * from './doublons';
 export * from './blindtest';
+export * from './circuit';
