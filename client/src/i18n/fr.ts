@@ -238,10 +238,9 @@ export const fr = {
       tousRapide: 'Tout le monde répond : seul le plus rapide à bien répondre marque et avance de la récompense.',
       tousBonnes: 'Tout le monde répond : chaque bonne réponse marque ses points, mais personne n’avance.',
       blindtest: 'Un blind test du niveau de la case (les cases question ne tirent jamais de blind test). Choisis ci-dessous qui répond.',
-      aleatoire: 'Cachée pendant la partie : elle a l’air d’une case question. Le pion qui tombe dessus part, à son prochain lancer, sur une case question au hasard à portée du dé. Ensuite la case change de place en secret : ici, tu choisis seulement son emplacement de départ.'
+      aleatoire: 'Une case question cachée : pendant la partie elle a l’air d’une case question normale et pose sa question. En plus, le pion qui tombe dessus part, à son prochain lancer, sur une case question au hasard à portée du dé. Ensuite la case change de place en secret : ici, tu choisis seulement son emplacement de départ.'
     } as Record<string, string>,
     quiRepond: 'Qui répond ?',
-    apparence: 'Apparence pendant la partie', apparenceAide: 'Pour passer inaperçue, la case a l’air d’une case question de cette difficulté.',
     qui: {
       actif: 'Perso : seul le pion dont c’est le tour',
       tousRapide: 'Ensemble : le plus rapide à trouver gagne',

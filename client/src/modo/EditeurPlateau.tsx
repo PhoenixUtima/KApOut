@@ -83,13 +83,6 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
                 </div>
               </>
             )}
-            {c.type === 'aleatoire' && (
-              <>
-                <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.apparence}</label>
-                <ChoixDifficulte valeur={c.difficulte || 'moyen'} onChange={(d) => majCase(sel, { difficulte: d })} />
-                <p className="mb-3 mt-1 text-xs font-bold text-gray-400">{T.plateauEditeur.apparenceAide}</p>
-              </>
-            )}
             {estCaseQuestion(c.type) && (
               <>
                 <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.difficulte}</label>
@@ -97,7 +90,7 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
                 <p className="mb-3 mt-1 text-xs font-bold text-gray-400">{T.plateauEditeur.difficulteAide}</p>
               </>
             )}
-            {c.type !== 'vide' && c.type !== 'cible' && c.type !== 'aleatoire' && (
+            {c.type !== 'vide' && c.type !== 'cible' && (
               <>
                 <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.question}</label>
                 <select className="champ mb-3" value={c.questionId || ''} onChange={(e) => majCase(sel, { questionId: e.target.value || null })}>
@@ -162,7 +155,7 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
           <div className="mt-2 text-xs font-black text-gray-500">{T.plateauEditeur.toutesCases}</div>
           <div className="mt-1 flex gap-1.5">
             {DIFFICULTES.map((d) => (
-              <button key={d} className="btn btn-gris flex-1 !px-1 !py-1 text-xs" onClick={() => maj((p) => ({ ...p, cases: p.cases.map((x) => (estCaseQuestion(x.type) || x.type === 'aleatoire' ? { ...x, difficulte: d } : x)) }))}>{T.difficultes[d]}</button>
+              <button key={d} className="btn btn-gris flex-1 !px-1 !py-1 text-xs" onClick={() => maj((p) => ({ ...p, cases: p.cases.map((x) => (estCaseQuestion(x.type) ? { ...x, difficulte: d } : x)) }))}>{T.difficultes[d]}</button>
             ))}
           </div>
         </Bloc>

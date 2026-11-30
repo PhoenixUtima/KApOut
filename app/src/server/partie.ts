@@ -161,7 +161,7 @@ export class Partie {
       quiz.plateau!.cases = quiz.plateau!.cases.map((c, i) => {
         if (c.type !== 'aleatoire') return c;
         this.casesAlea.add(i);
-        return { type: 'question', questionId: null, difficulte: c.difficulte || 'moyen', ...(c.libelle ? { libelle: c.libelle } : {}) };
+        return { type: 'question', questionId: c.questionId ?? null, difficulte: c.difficulte || 'moyen', ...(c.libelle ? { libelle: c.libelle } : {}) };
       });
     }
   }
@@ -1017,11 +1017,11 @@ export class Partie {
   private resoudreCase() {
     if (this.phase !== 'plateau' || !this.actif || this.gagnant) return;
     const c = this.quiz.plateau!.cases[this.positions.get(this.actif) || 0];
-    if (this.aleaDeclenche === this.actif) {   // case aléatoire : pas de question, joueur suivant
+    if (this.aleaDeclenche === this.actif) {   // case aléatoire : bandeau, puis sa question comme une case question
       this.aleaDeclenche = null;
       this.annoncerAlea(this.actif);
       this.changement();
-      return this.minuter(DUREE_EFFET, () => this.plateauTourSuivant());
+      return this.minuter(DUREE_EFFET, () => (this.questions.length ? this.poserQuestionPlateau({}) : this.plateauTourSuivant()));
     }
     if (estCaseQuestion(c?.type) && this.questions.length) return this.poserQuestionPlateau({});
     if (c?.type === 'cible' && c.effet) return this.demanderChoix('cible', c.effet);

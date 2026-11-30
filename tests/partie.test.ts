@@ -602,17 +602,19 @@ describe('plateau : case aléatoire et qui répond au blind test', () => {
     expect(pion(p, a.id).aleatoire).toBeUndefined();
   });
 
-  it('règles auto : tomber sur la case aléatoire affiche l’effet puis passe au joueur suivant (pas de question)', () => {
+  it('règles auto : tomber sur la case aléatoire affiche l’effet puis pose sa question (difficulté de la case)', () => {
     const qz = quizAlea(true);
-    for (let i = 1; i <= 12; i++) qz.plateau.cases[i] = { type: 'aleatoire' };
-    const { p, js: [a, b] } = partie(qz);
+    for (let i = 1; i <= 12; i++) qz.plateau.cases[i] = { type: 'aleatoire', difficulte: 'difficile' };
+    const { p, js: [a] } = partie(qz);
     const de = p.plateauDe()!;
     vi.advanceTimersByTime(DUREE_DE + 1300 + de * DUREE_UN_PAS);
     expect(p.vueHote().plateau?.evenement?.type).toBe('aleatoire');
     expect(pion(p, a.id).aleatoire).toBe(true);
     vi.advanceTimersByTime(5000);
-    expect(p.phase).toBe('plateau');
-    expect(p.vueHote().plateau?.actif).toBe(b.id);
+    expect(p.phase).toBe('annonce');
+    expect(p.vueHote().plateau?.modeQuestion).toBe('actif');
+    expect(p.vueHote().plateau?.dernierResultat ?? null).toBeNull();
+    expect((p as any).difficulteEnCours).toBe('difficile');
   });
 
   it('circuit : case question au hasard parmi celles à portée, sans choix', () => {
