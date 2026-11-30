@@ -226,6 +226,9 @@ export interface VueJoueur {
   exclu?: boolean;
 }
 
+/** partie qui tourne sur le serveur (l'animateur peut en avoir plusieurs et passer de l'une à l'autre) */
+export interface ResumePartie { pin: string; titre: string; mode: 'classique' | 'plateau'; phase: Phase; joueurs: number; debut: number }
+
 export type Ack<T = {}> = (r: ({ ok: true } & T) | { ok: false; erreur: string }) => void;
 
 export interface ServeurVersClient {
@@ -235,6 +238,8 @@ export interface ServeurVersClient {
   'hote:joueurArrive': (p: { pseudo: string }) => void;
   'hote:de': (p: { valeur: number; faces: number }) => void;
   'partie:fermee': () => void;
+  /** parties en cours (pas finies), envoyé à toutes les fenêtres de l'appli à chaque changement */
+  'hote:parties': (l: ResumePartie[]) => void;
 }
 
 export interface CreerPartie { quizId: string; options?: Partial<OptionsPartie> }
@@ -264,6 +269,8 @@ export interface ClientVersServeur {
   'hote:exclure': (joueurId: string) => void;
   'hote:terminer': () => void;
   'hote:fermer': () => void;
+  /** ferme une partie précise (même si cette fenêtre ne la suit pas) */
+  'hote:fermerPartie': (pin: string) => void;
   'hote:videoFinie': (index: number) => void;
   'hote:options': (o: Partial<OptionsPartie>) => void;
   'hote:changerEquipe': (p: { joueurId: string; equipe: string }) => void;

@@ -361,6 +361,31 @@ try {
   await attendrePhase(['podium']);
   ok(vue.classementEquipes?.[0]?.nom === 'Rouges' || vue.classementEquipes?.[0]?.nom === 'Bleus', 'podium des équipes : ' + vue.classementEquipes?.map((e) => e.nom).join(', '));
   eq.forEach((j) => j.s.close());
+
+  // ---------- plusieurs parties en même temps ----------
+  console.log('\nPlusieurs parties');
+  let liste = [];
+  hote.on('hote:parties', (l) => { liste = l; });
+  const pA = (await hote.emitWithAck('hote:creer', { quizId: qz.id })).pin;
+  const pB = (await hote.emitWithAck('hote:creer', { quizId: qz.id })).pin;
+  await attendre(300);
+  ok(liste.some((x) => x.pin === pA) && liste.some((x) => x.pin === pB), 'les deux parties apparaissent côté animateur');
+  ok(vue.pin === pB, 'la fenêtre suit la nouvelle partie');
+  const jA = io(BASE, { transports: ['websocket'], forceNew: true });
+  let fermeeA = false;
+  jA.on('partie:fermee', () => { fermeeA = true; });
+  await new Promise((r) => jA.on('connect', r));
+  ok((await jA.emitWithAck('joueur:rejoindre', { pin: pA, pseudo: 'Ancien' })).ok, 'on peut encore rejoindre l’ancienne partie');
+  await hote.emitWithAck('hote:suivre', pA);
+  await attendre(200);
+  ok(vue.pin === pA && vue.joueurs.length === 1, 'l’animateur revient sur l’ancienne partie et la pilote');
+  hote.emit('hote:fermerPartie', pB);
+  await attendre(300);
+  ok(!liste.some((x) => x.pin === pB) && liste.some((x) => x.pin === pA), 'fermer une partie par son PIN (l’autre continue)');
+  hote.emit('hote:fermerPartie', pA);
+  await attendre(300);
+  ok(fermeeA && !liste.some((x) => x.pin === pA), 'arrêter une partie déconnecte ses joueurs');
+  jA.close();
   hote.close();
 } catch (e) {
   console.error('\nERREUR', e);

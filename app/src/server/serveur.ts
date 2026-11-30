@@ -8,7 +8,7 @@ import { randomInt } from 'crypto';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { Server, type Socket } from 'socket.io';
 import {
-  type ClientVersServeur, type ServeurVersClient, type DonneesSocket, type Equipe, MOTS_INTERDITS_DEFAUT, normaliserQuiz, jourQuota, usageInstance, principalDe, limiteModele, limiteGoogle, ROLES_IA, type InstanceIA, type InstanceIAPublique } from '@kapout/shared';
+  type ClientVersServeur, type ServeurVersClient, type DonneesSocket, type Equipe, MOTS_INTERDITS_DEFAUT, normaliserQuiz, jourQuota, usageInstance, principalDe, limiteModele, limiteGoogle, ROLES_IA, type InstanceIA, type InstanceIAPublique, type ResumePartie } from '@kapout/shared';
 import { Partie, type Notification } from './partie';
 import { Stockage } from './stockage';
 import { cartesReseau, adresseLocale } from './reseau';
@@ -267,12 +267,25 @@ export function creerServeur(ctx: Contexte) {
 
   // envoi des vues : animateur au plus toutes les 80 ms, joueurs à la demande
   const attenteHote = new Map<string, ReturnType<typeof setTimeout>>();
+  /** liste des parties en cours pour l'animateur (envoyée seulement si elle a changé) */
+  const resumeParties = (): ResumePartie[] => [...parties.values()].filter((p) => p.phase !== 'fin')
+    .map((p) => ({ pin: p.pin, titre: p.quiz.titre, mode: p.quiz.mode, phase: p.phase, joueurs: p.joueurs.size, debut: p.debut }))
+    .sort((a, b) => a.debut - b.debut);
+  let dernieresParties = '';
+  function diffuserParties(force = false) {
+    const l = resumeParties(), t = JSON.stringify(l);
+    if (!force && t === dernieresParties) return;
+    dernieresParties = t;
+    io.to('hotes').emit('hote:parties', l);
+  }
+
   function notifier(p: Partie, n: Notification) {
     if (n.hote) {
       if (!attenteHote.has(p.pin)) {
         attenteHote.set(p.pin, setTimeout(() => {
           attenteHote.delete(p.pin);
           if (parties.get(p.pin) === p) io.to(salleHote(p.pin)).emit('hote:etat', p.lot(() => p.vueHote(urlJoueur())));
+          diffuserParties();
         }, 80));
       }
     }
@@ -395,6 +408,7 @@ export function creerServeur(ctx: Contexte) {
     if (!hote) return;
     const avecPartie = (fn: (p: Partie) => void) => () => { const p = partieDuSocket(); if (p) fn(p); };
     socket.join('hotes');
+    socket.emit('hote:parties', resumeParties());
     const suivrePartie = (p: Partie, s: SocketK = socket) => {
       if (s.data.pin) s.leave(salleHote(s.data.pin));
       s.data = { role: 'hote', pin: p.pin };
@@ -422,6 +436,7 @@ export function creerServeur(ctx: Contexte) {
       partieCourante = pin;
       suivrePartie(p);
       toutesSuivent(p);
+      diffuserParties();
       ack({ ok: true, pin });
     });
 
@@ -453,6 +468,7 @@ export function creerServeur(ctx: Contexte) {
     socket.on('hote:buzzValider', (d) => partieDuSocket()?.buzzValider(!!d?.titre, !!d?.artiste));
     socket.on('hote:buzzRefuser', avecPartie((p) => p.buzzRefuser()));
     socket.on('hote:fermer', avecPartie((p) => fermerPartie(p)));
+    socket.on('hote:fermerPartie', (pin) => { const p = parties.get(String(pin || '')); if (p) fermerPartie(p); });
     socket.on('hote:plateauActif', (id) => partieDuSocket()?.plateauActif(String(id)));
     socket.on('hote:plateauTourSuivant', avecPartie((p) => p.plateauTourSuivant()));
     socket.on('hote:plateauDe', (d) => {
@@ -475,6 +491,7 @@ export function creerServeur(ctx: Contexte) {
     if (partieCourante === p.pin) partieCourante = null;
     io.to(salleHote(p.pin)).emit('partie:fermee');
     for (const id of p.joueurs.keys()) io.to(salleJoueur(p.pin, id)).emit('partie:fermee');
+    diffuserParties();
   }
 
   // ménage : parties finies depuis 30 min, ou abandonnées depuis 12 h
