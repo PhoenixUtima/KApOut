@@ -107,6 +107,13 @@ export class Partie {
   private trajets = new Map<string, { id: number; cases: number[] }>();
   /** pions tombés sur une case « aléatoire » : leur prochain jet de dé les mène sur une case question au hasard */
   private aleatoires = new Set<string>();
+  /**
+   * cases aléatoires CACHÉES : en partie elles ont l'air de cases question (le vrai type n'est envoyé à personne) ;
+   * déclenchées, elles changent de place en secret. L'éditeur ne fixe que leur emplacement de départ.
+   */
+  private casesAlea = new Set<number>();
+  /** pion qui vient de déclencher une case aléatoire (règles auto : pas de question, joueur suivant) */
+  private aleaDeclenche: string | null = null;
   private numTrajet = 0;
   private formesEquipes = new Map<string, FormePion>();
   /** règles automatiques : dé déjà lancé pour ce tour, dernier effet affiché */
@@ -149,6 +156,14 @@ export class Partie {
     if (this.estPlateau && quiz.plateau!.objectif.type === 'points' && !estCircuit(quiz.plateau)) quiz.plateau = changerObjectif(quiz.plateau!, 'points', { blindTest: this.questions.some((x) => x.type === 'blindtest') });
     this.circuit = this.estPlateau && estCircuit(quiz.plateau) ? quiz.plateau!.circuit! : null;
     this.voisins = this.circuit ? voisinsCircuit(this.circuit) : null;
+    // cases aléatoires : déguisées en cases question pour la partie (en mémoire seulement)
+    if (this.estPlateau) {
+      quiz.plateau!.cases = quiz.plateau!.cases.map((c, i) => {
+        if (c.type !== 'aleatoire') return c;
+        this.casesAlea.add(i);
+        return { type: 'question', questionId: null, difficulte: c.difficulte || 'moyen', ...(c.libelle ? { libelle: c.libelle } : {}) };
+      });
+    }
   }
   /** objectif « points » : tracé du circuit (null = chemin en serpentin) */
   readonly circuit: CircuitPlateau | null;
@@ -793,7 +808,7 @@ export class Partie {
   /** déplace un pion le long du chemin (case par case) ; renvoie le nombre de cases parcourues */
   private bouger(pion: string, d: { cases: number[]; arrivee: number; tours: number }): number {
     this.positions.set(pion, d.arrivee);
-    if (this.quiz.plateau!.cases[d.arrivee]?.type === 'aleatoire') this.aleatoires.add(pion);
+    if (this.casesAlea.has(d.arrivee) && this.phase !== 'lobby') this.declencherAlea(pion, d.arrivee);
     if (d.tours) this.toursFaits.set(pion, (this.toursFaits.get(pion) || 0) + d.tours);
     if (d.cases.length) this.trajets.set(pion, { id: ++this.numTrajet, cases: d.cases });
     const t = this.toursFaits.get(pion) || 0;
@@ -805,6 +820,25 @@ export class Partie {
     return d.cases.length;
   }
 
+  /** le pion tombe sur une case aléatoire cachée : il est marqué, la case se révèle (bandeau) puis part ailleurs en secret */
+  private declencherAlea(pion: string, ici: number) {
+    this.aleatoires.add(pion);
+    this.aleaDeclenche = pion;
+    this.casesAlea.delete(ici);
+    const place = this.placeAlea([ici]);
+    this.casesAlea.add(place ?? ici);
+  }
+  /** bandeau « case aléatoire » (règles auto après un jet de dé : quand le pion est arrivé, par resoudreCase) */
+  private annoncerAlea(pion: string) {
+    this.evenement = { id: (this.evenement?.id || 0) + 1, pion, type: 'aleatoire', cases: 0 };
+  }
+  /** nouvel emplacement secret d'une case aléatoire : une case question au hasard (pas une autre case aléatoire) */
+  private placeAlea(eviter: number[]): number | null {
+    const cs = this.quiz.plateau!.cases;
+    const libres = cs.map((c, i) => (c.type === 'question' && !this.casesAlea.has(i) && !eviter.includes(i) ? i : -1)).filter((i) => i >= 0);
+    return libres.length ? libres[randomInt(libres.length)] : null;
+  }
+
   /**
    * le premier pion vient de boucler un tour (ou, en circuit, de repasser par le départ) : les cases (hors départ / arrivée)
    * changent de place avec leurs réglages, sans qu'un bonus / malus puisse mener sur un autre bonus / malus
@@ -812,6 +846,11 @@ export class Partie {
   private melangerCases() {
     const pl = this.quiz.plateau!;
     pl.cases = melangerSansConflit(pl);  // quiz relu du disque à chaque partie : le fichier ne change pas
+    for (const i of [...this.casesAlea]) {
+      if (pl.cases[i]?.type === 'question') continue;
+      this.casesAlea.delete(i);
+      this.casesAlea.add(this.placeAlea([]) ?? i);
+    }
     this.casesVueCache = null;
     this.melange = { id: (this.melange?.id || 0) + 1, tour: this.toursMax };
   }
@@ -826,6 +865,7 @@ export class Partie {
     if (!this.pions().some((p) => p.id === pion)) return;
     if (this.phase === 'plateau') this.arreterMinuteur();
     this.actif = pion;
+    this.aleaDeclenche = null;
     this.choixPlateau = null;
     this.de.valeur = null;
     this.de.manuel = false;
@@ -835,6 +875,7 @@ export class Partie {
   plateauTourSuivant() {
     if (this.phase !== 'plateau') return;
     this.arreterMinuteur();
+    this.aleaDeclenche = null;
     const ps = this.pions();
     if (!ps.length) return;
     const i = ps.findIndex((p) => p.id === this.actif);
@@ -932,12 +973,13 @@ export class Partie {
       }
       options = [...parArrivee.values()];
     }
-    const questions = options.filter((t) => estCaseQuestion(pl.cases[t.arrivee]?.type));
+    const questions = options.filter((t) => estCaseQuestion(pl.cases[t.arrivee]?.type) && !this.casesAlea.has(t.arrivee));
     return questions.length ? questions[randomInt(questions.length)] : null;
   }
   private appliquerDeplacement(pion: string, t: Trajet, n: number, type: TypeDeplacement, suite: (pas: number) => void) {
     const pas = this.bouger(pion, t);
     this.evenement = { id: (this.evenement?.id || 0) + 1, pion, type: type === 'manuel' ? 'de' : type, cases: n };
+    if (this.aleaDeclenche === pion && !(this.quiz.plateau!.auto && type === 'de')) this.annoncerAlea(pion);
     this.verifierVictoire();
     this.changement();
     suite(pas);
@@ -975,13 +1017,13 @@ export class Partie {
   private resoudreCase() {
     if (this.phase !== 'plateau' || !this.actif || this.gagnant) return;
     const c = this.quiz.plateau!.cases[this.positions.get(this.actif) || 0];
-    if (estCaseQuestion(c?.type) && this.questions.length) return this.poserQuestionPlateau({});
-    if (c?.type === 'aleatoire') {
-      this.aleatoires.add(this.actif);
-      this.evenement = { id: (this.evenement?.id || 0) + 1, pion: this.actif, type: 'aleatoire', cases: 0 };
+    if (this.aleaDeclenche === this.actif) {   // case aléatoire : pas de question, joueur suivant
+      this.aleaDeclenche = null;
+      this.annoncerAlea(this.actif);
       this.changement();
       return this.minuter(DUREE_EFFET, () => this.plateauTourSuivant());
     }
+    if (estCaseQuestion(c?.type) && this.questions.length) return this.poserQuestionPlateau({});
     if (c?.type === 'cible' && c.effet) return this.demanderChoix('cible', c.effet);
     if ((c?.type === 'bonus' || c?.type === 'malus') && c.effet) {
       this.deplacerAuto(this.actif, c.type === 'bonus' ? Math.abs(c.effet) : -Math.abs(c.effet), c.type, (pas) => {
@@ -1047,6 +1089,7 @@ export class Partie {
     if (!Number.isFinite(position)) return;
     const depart = this.positions.get(pion) || 0;
     this.bouger(pion, this.circuit ? cheminCircuit(this.circuit, depart, position, this.voisins!) : cheminVers(depart, position, n));
+    if (this.aleaDeclenche === pion) this.annoncerAlea(pion);
     this.verifierVictoire();
     this.changement();
   }
@@ -1064,6 +1107,7 @@ export class Partie {
     this.aleatoires.delete(pion);   // le déplacement du tour remplace le jet de dé (la case d'arrivée peut le remettre)
     const depart = this.positions.get(pion) || 0;
     const pas = this.bouger(pion, this.circuit ? cheminCircuit(this.circuit, depart, position, this.voisins!) : cheminVers(depart, position, this.quiz.plateau!.cases.length, this.boucle));
+    if (this.aleaDeclenche === pion && !(this.phase === 'plateau' && this.quiz.plateau!.auto)) this.annoncerAlea(pion);
     this.verifierVictoire();
     if (this.phase === 'plateau' && this.quiz.plateau!.auto && pas && !this.gagnant) {
       this.de.valeur = this.de.valeur ?? pas;   // compte comme le déplacement du tour

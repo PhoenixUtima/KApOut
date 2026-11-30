@@ -105,7 +105,8 @@ export interface Question {
  * applique à un pion de son choix · vs = duel contre un autre pion · tousRapide = tout le monde répond, seul le plus
  * rapide à bien répondre gagne · tousBonnes = tout le monde répond, toutes les bonnes réponses gagnent les points (pas d'avance)
  * · blindtest = blind test du niveau de la case (les autres cases n'en tirent jamais) ; qui répond : `qui` (pion actif par défaut)
- * · aleatoire = au prochain jet de dé du pion, il va sur une case question tirée au hasard parmi celles à portée du dé
+ * · aleatoire = case CACHÉE (en partie elle a l'air d'une case question) : le pion qui tombe dessus ira, à son prochain jet de dé,
+ *   sur une case question au hasard à portée du dé ; puis elle change de place en secret (l'éditeur fixe son emplacement de départ)
  * (une version plus ancienne lit les types inconnus comme des cases question)
  */
 export type TypeCase = 'depart' | 'question' | 'bonus' | 'malus' | 'vide' | 'arrivee' | 'cible' | 'vs' | 'tousRapide' | 'tousBonnes' | 'blindtest' | 'aleatoire';

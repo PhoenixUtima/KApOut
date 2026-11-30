@@ -131,7 +131,7 @@ export const fr = {
     exacte: 'arrivée exacte', tourN: (n: number, max?: number) => max ? `Tour ${Math.min(n, max)} / ${max}` : `Tour ${n}`,
     gagne: 'remporte la partie !', voirPodium: 'Voir le podium', continuer: 'Continuer à jouer',
     recompense: (n: number) => `Récompense : avancer de ${n}`, espace: 'Espace',
-    aleatoire: 'Case aléatoire : au prochain lancer, direction une case question au hasard !',
+    aleatoire: 'Case aléatoire ! Au prochain lancer : une case question au hasard',
     pionAleatoire: 'Prochain lancer : une case question au hasard',
     reglesAuto: 'Règles automatiques : dé → la case décide (question, bonus, malus) → joueur suivant. Les boutons ci-dessous permettent de corriger à la main.', points: (x: number) => `points ×${x.toLocaleString('fr-FR')}`,
     difficulte: 'Difficulté', gagnant: (n: string) => `${n} a gagné !`,
@@ -238,9 +238,10 @@ export const fr = {
       tousRapide: 'Tout le monde répond : seul le plus rapide à bien répondre marque et avance de la récompense.',
       tousBonnes: 'Tout le monde répond : chaque bonne réponse marque ses points, mais personne n’avance.',
       blindtest: 'Un blind test du niveau de la case (les cases question ne tirent jamais de blind test). Choisis ci-dessous qui répond.',
-      aleatoire: 'Au prochain lancer de dé de ce joueur, son pion part sur une case question tirée au hasard parmi celles à portée du dé.'
+      aleatoire: 'Cachée pendant la partie : elle a l’air d’une case question. Le pion qui tombe dessus part, à son prochain lancer, sur une case question au hasard à portée du dé. Ensuite la case change de place en secret : ici, tu choisis seulement son emplacement de départ.'
     } as Record<string, string>,
     quiRepond: 'Qui répond ?',
+    apparence: 'Apparence pendant la partie', apparenceAide: 'Pour passer inaperçue, la case a l’air d’une case question de cette difficulté.',
     qui: {
       actif: 'Perso : seul le pion dont c’est le tour',
       tousRapide: 'Ensemble : le plus rapide à trouver gagne',
