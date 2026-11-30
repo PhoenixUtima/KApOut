@@ -1,9 +1,9 @@
 // KApOut — règles du jeu : calcul des points, vérification des réponses, outils communs.
 // Code pur (sans dépendance) : utilisé par le serveur, l'interface et les tests.
 import { ficheMusique, PLAYLISTS } from './musiques';
-import type { Question, Points, Quiz, TypeQuestion, ReglagePlateau, CasePlateau, Equipe, Media, Difficulte, ObjectifPlateau, ReponseBlindTest, TypeCase } from './types';
+import type { Question, Points, Quiz, TypeQuestion, ReglagePlateau, CasePlateau, Equipe, Media, Difficulte, ObjectifPlateau, ReponseBlindTest, TypeCase, QuiRepondCase } from './types';
 import { blindTestParDefaut, nettoyerBlindTest, evaluerLibre, aDeviner, QUESTION_BLINDTEST_DEFAUT } from './blindtest';
-import { FORMAT_QUIZ, TEMPS_POSSIBLES, TYPES_CASE, estCaseQuestion } from './types';
+import { FORMAT_QUIZ, TEMPS_POSSIBLES, TYPES_CASE, QUI_REPOND_CASE, estCaseQuestion } from './types';
 import { nettoyerCircuit, estCircuit, casesPourCircuit, corrigerConflits } from './circuit';
 
 /* ---------------- points ---------------- */
@@ -397,7 +397,8 @@ export function normaliserQuiz(x: any): Quiz {
       return {
         type, questionId: typeof c?.questionId === 'string' ? c.questionId : null, effet,
         libelle: typeof c?.libelle === 'string' ? c.libelle.slice(0, 40) : undefined,
-        difficulte: estDifficulte(c?.difficulte) ? c.difficulte : undefined
+        difficulte: estDifficulte(c?.difficulte) ? c.difficulte : undefined,
+        ...(type === 'blindtest' && (QUI_REPOND_CASE as unknown[]).includes(c?.qui) && c.qui !== 'actif' ? { qui: c.qui as QuiRepondCase } : {})
       };
     }) : d.cases;
     const casesOk = cases.length >= 6 ? cases : d.cases;

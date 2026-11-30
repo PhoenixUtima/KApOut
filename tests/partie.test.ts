@@ -3,7 +3,7 @@ import { Partie, DUREE_ANNONCE, DUREE_DE, OPTIONS_DEFAUT } from '../app/src/serv
 // la plupart des tests répondent « réponse n°0 = la bonne » : ordre fixe ici, le mélange a ses propres tests
 OPTIONS_DEFAUT.reponsesAleatoires = false;
 const DUREE_AUTO = 10000;
-import { nouveauQuiz, nouvelleQuestion, adapterType, plateauParDefaut, DUREE_UN_PAS, type Quiz, type Question, type Rapport, type TypeCase, type CasePlateau } from '@kapout/shared';
+import { nouveauQuiz, nouvelleQuestion, adapterType, plateauParDefaut, DUREE_UN_PAS, changerObjectif, voisinsCircuit, casesAtteignables, type Quiz, type Question, type Rapport, type TypeCase, type CasePlateau } from '@kapout/shared';
 
 function q(texte: string, bonnes: number[] = [0], temps = 20, extra: Partial<Question> = {}): Question {
   return {
@@ -515,6 +515,103 @@ describe('plateau : cases spéciales', () => {
     vi.advanceTimersByTime(25000);
     expect(p.vueHote().plateau?.choix).toBeNull();
     expect(p.pions().map((x) => x.position).reduce((s, x) => s + x, 0)).toBe(avant + 3);
+  });
+});
+
+describe('plateau : case aléatoire et qui répond au blind test', () => {
+  function quizAlea(auto = false) {
+    const pl = plateauParDefaut(14);
+    pl.auto = auto;
+    for (let i = 1; i <= 12; i++) pl.cases[i] = { type: 'vide' };
+    pl.cases[3] = { type: 'aleatoire' };
+    pl.recompenses.moyen.cases = 0;
+    pl.objectif = { ...pl.objectif, type: 'arrivee', points: 99999, tours: 5 };
+    return { ...quiz([q('Q1'), q('Q2'), q('Q3')], 'plateau'), plateau: pl };
+  }
+  function partie(qz: Quiz, n = 2) {
+    const p = new Partie('1', qz, deps());
+    const js = ['Alice', 'Bob', 'Chloé'].slice(0, n).map((nom) => { const r = p.rejoindre(nom); if (!r.ok) throw new Error(); return r.joueur; });
+    p.demarrer();
+    return { p, js };
+  }
+  const pion = (p: Partie, id: string) => p.pions().find((x) => x.id === id)!;
+
+  it('le prochain jet mène sur une case question à portée du dé, puis la marque disparaît', () => {
+    const qz = quizAlea();
+    qz.plateau.cases[6] = { type: 'question', difficulte: 'moyen' };
+    qz.plateau.cases[9] = { type: 'question', difficulte: 'moyen' };   // hors de portée d'un 4
+    const { p, js: [a] } = partie(qz);
+    p.plateauDeplacer(a.id, 3);
+    expect(pion(p, a.id).aleatoire).toBe(true);
+    p.plateauAvancer(a.id, 4, true);   // jet de 4 : cases 4 à 7 → seule la 6 est une question
+    expect(pion(p, a.id).position).toBe(6);
+    expect(pion(p, a.id).aleatoire).toBeUndefined();
+    p.plateauAvancer(a.id, 2, true);   // jet normal
+    expect(pion(p, a.id).position).toBe(8);
+  });
+
+  it('tirage au hasard parmi les cases question à portée (jamais au-delà du dé)', () => {
+    const qz = quizAlea();
+    for (const i of [4, 5, 7, 11]) qz.plateau.cases[i] = { type: 'question', difficulte: 'moyen' };
+    const vues = new Set<number>();
+    for (let k = 0; k < 60; k++) {
+      const { p, js: [a] } = partie(structuredClone(qz));
+      p.plateauDeplacer(a.id, 3);
+      p.plateauAvancer(a.id, 5, true);   // cases 4 à 8
+      vues.add(pion(p, a.id).position);
+    }
+    expect([...vues].sort()).toEqual([4, 5, 7]);
+  });
+
+  it('aucune case question à portée : déplacement normal', () => {
+    const { p, js: [a] } = partie(quizAlea());
+    p.plateauDeplacer(a.id, 3);
+    p.plateauAvancer(a.id, 3, true);
+    expect(pion(p, a.id).position).toBe(6);
+    expect(pion(p, a.id).aleatoire).toBeUndefined();
+  });
+
+  it('règles auto : tomber sur la case aléatoire affiche l’effet puis passe au joueur suivant', () => {
+    const qz = quizAlea(true);
+    for (let i = 1; i <= 12; i++) qz.plateau.cases[i] = { type: 'aleatoire' };
+    const { p, js: [a, b] } = partie(qz);
+    const de = p.plateauDe()!;
+    vi.advanceTimersByTime(DUREE_DE + 1300 + de * DUREE_UN_PAS);
+    expect(p.vueHote().plateau?.evenement?.type).toBe('aleatoire');
+    expect(pion(p, a.id).aleatoire).toBe(true);
+    vi.advanceTimersByTime(5000);
+    expect(p.vueHote().plateau?.actif).toBe(b.id);
+  });
+
+  it('circuit : case question au hasard parmi celles à portée, dans toutes les directions', () => {
+    const qz = quizAlea();
+    qz.plateau = changerObjectif(qz.plateau, 'points');
+    qz.plateau.objectif.points = 99999;
+    const pl = qz.plateau;
+    const voisins = voisinsCircuit(pl.circuit!);
+    pl.cases = pl.cases.map((c, i) => (i === 0 ? c : { type: 'vide' as TypeCase }));
+    const ici = 2;
+    pl.cases[ici] = { type: 'aleatoire' };
+    const portee = casesAtteignables(pl.circuit!, ici, 3, voisins).map((t) => t.arrivee);
+    const cible = portee.find((i) => i !== 0)!;
+    pl.cases[cible] = { type: 'question', difficulte: 'moyen' };
+    const { p, js: [a] } = partie(qz);
+    p.plateauDeplacer(a.id, ici);
+    p.plateauAvancer(a.id, 3, true);
+    expect(p.vueHote().plateau?.choix).toBeNull();   // pas de choix de case : c'est le hasard
+    expect(pion(p, a.id).position).toBe(cible);
+  });
+
+  it('case blind test : perso par défaut, ou tout le monde', () => {
+    for (const [qui, attendu] of [[undefined, 'actif'], ['tousRapide', 'tousRapide'], ['tousBonnes', 'tousBonnes']] as const) {
+      const qz = quizAlea();
+      qz.plateau.cases[3] = { type: 'blindtest', difficulte: 'moyen', ...(qui ? { qui } : {}) };
+      const { p, js: [a] } = partie(qz, 3);
+      p.plateauDeplacer(a.id, 3);
+      p.poserQuestionPlateau({});
+      vi.advanceTimersByTime(DUREE_ANNONCE);
+      expect(p.vueHote().plateau?.modeQuestion).toBe(attendu);
+    }
   });
 });
 

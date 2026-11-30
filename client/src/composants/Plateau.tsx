@@ -9,7 +9,7 @@ import { Pion } from './Pion';
 import { T } from '../i18n';
 
 export interface CaseDessin { type: TypeCase; effet?: number; libelle?: string; aQuestion?: boolean; difficulte?: Difficulte }
-export interface PionDessin { id: string; nom: string; couleur: string; position: number; forme?: FormePion; trajet?: { id: number; cases: number[] } | null }
+export interface PionDessin { id: string; nom: string; couleur: string; position: number; forme?: FormePion; trajet?: { id: number; cases: number[] } | null; aleatoire?: boolean }
 
 // cases façon tuiles de jeu : biseau clair en haut, tranche sombre en bas
 const STYLE_CASE: Record<TypeCase, { fond: string; bord: string; texte: string }> = {
@@ -23,7 +23,8 @@ const STYLE_CASE: Record<TypeCase, { fond: string; bord: string; texte: string }
   vs: { fond: '#ef7a1a', bord: '#9a4507', texte: '#fff' },
   tousRapide: { fond: '#12a39a', bord: '#0a645e', texte: '#fff' },
   tousBonnes: { fond: '#3fb37f', bord: '#21714c', texte: '#fff' },
-  blindtest: { fond: '#d6336c', bord: '#8a1740', texte: '#fff' }
+  blindtest: { fond: '#d6336c', bord: '#8a1740', texte: '#fff' },
+  aleatoire: { fond: '#3d4fc4', bord: '#232f80', texte: '#fff' }
 };
 export const COULEUR_DIFFICULTE: Record<Difficulte, string> = { facile: '#2f9e12', moyen: '#e09b00', difficile: '#d6203a' };
 export const NIVEAU: Record<Difficulte, number> = { facile: 1, moyen: 2, difficile: 3 };
@@ -58,6 +59,8 @@ function IconeCase({ type, aQuestion, angle = 0, classe }: { type: TypeCase; aQu
     case 'tousRapide': return <svg {...p}><path d="M13 2 4 14h6l-1 8 9-12h-6z" /></svg>;
     // note de musique : blind test
     case 'blindtest': return <svg {...p}><path d="M9 3h12v13.5a3.5 3.5 0 1 1-2-3.2V7h-8v11.5A3.5 3.5 0 1 1 9 15.3z" /></svg>;
+    // flèches croisées : case aléatoire
+    case 'aleatoire': return <svg {...p}><path d="M10.6 9.2 5.4 4 4 5.4l5.2 5.2zM14.5 4l2 2L4 18.6 5.4 20 18 7.5l2 2V4zm.3 9.4-1.4 1.4 3.1 3.1-2 2.1H20v-5.5l-2 2z" /></svg>;
     // groupe : tout le monde
     case 'tousBonnes': return <svg {...p}><path d="M8 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm8 0a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM2 18c0-3.3 2.7-6 6-6 1.6 0 3 .6 4 1.6A5.6 5.6 0 0 1 16 12c3.3 0 6 2.7 6 6v2H2z" /></svg>;
     default: return null;
@@ -242,6 +245,8 @@ export function Plateau({ colonnes, circuit, proposees, cases, pions = [], actif
                     <motion.div animate={pi.id === actif ? { y: [0, -6, 0] } : { y: 0 }} transition={pi.id === actif ? { repeat: Infinity, duration: 1.1, ease: 'easeInOut' } : {}}>
                       {pi.id === moi && <span className="absolute -top-[38%] left-1/2 -translate-x-1/2 text-[min(4vw,1.4rem)] leading-none text-white texte-ombre">▼</span>}
                       <Pion couleur={pi.couleur} forme={pi.forme} actif={pi.id === actif} className="block w-full" />
+                      {/* case aléatoire : son prochain jet de dé l'enverra sur une case question au hasard */}
+                      {pi.aleatoire && <span className="absolute -right-[12%] top-[8%] grid aspect-square w-[46%] place-items-center border-2 border-white bg-[#3d4fc4] text-white shadow" title={T.plateau.pionAleatoire}><IconeCase type="aleatoire" classe="h-[70%] w-[70%]" /></span>}
                     </motion.div>
                   </motion.div>
                 </div>

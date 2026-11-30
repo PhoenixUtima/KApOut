@@ -104,14 +104,18 @@ export interface Question {
  * question = case « joueur par joueur » (seul le pion dont c'est le tour répond) · cible = bonus / malus que le joueur
  * applique à un pion de son choix · vs = duel contre un autre pion · tousRapide = tout le monde répond, seul le plus
  * rapide à bien répondre gagne · tousBonnes = tout le monde répond, toutes les bonnes réponses gagnent les points (pas d'avance)
- * · blindtest = comme question, mais avec un blind test du niveau de la case (les autres cases n'en tirent jamais)
+ * · blindtest = blind test du niveau de la case (les autres cases n'en tirent jamais) ; qui répond : `qui` (pion actif par défaut)
+ * · aleatoire = au prochain jet de dé du pion, il va sur une case question tirée au hasard parmi celles à portée du dé
  * (une version plus ancienne lit les types inconnus comme des cases question)
  */
-export type TypeCase = 'depart' | 'question' | 'bonus' | 'malus' | 'vide' | 'arrivee' | 'cible' | 'vs' | 'tousRapide' | 'tousBonnes' | 'blindtest';
-export const TYPES_CASE: TypeCase[] = ['depart', 'question', 'blindtest', 'bonus', 'malus', 'cible', 'vs', 'tousRapide', 'tousBonnes', 'vide', 'arrivee'];
+export type TypeCase = 'depart' | 'question' | 'bonus' | 'malus' | 'vide' | 'arrivee' | 'cible' | 'vs' | 'tousRapide' | 'tousBonnes' | 'blindtest' | 'aleatoire';
+export const TYPES_CASE: TypeCase[] = ['depart', 'question', 'blindtest', 'bonus', 'malus', 'cible', 'aleatoire', 'vs', 'tousRapide', 'tousBonnes', 'vide', 'arrivee'];
 /** cases qui posent une question (elles ont une difficulté) */
 export const CASES_QUESTION: TypeCase[] = ['question', 'vs', 'tousRapide', 'tousBonnes', 'blindtest'];
 export const estCaseQuestion = (t: TypeCase | undefined) => !!t && CASES_QUESTION.includes(t);
+/** case blind test : seul le pion actif répond (perso), ou tout le monde (le plus rapide gagne / chaque bonne réponse marque) */
+export type QuiRepondCase = 'actif' | 'tousRapide' | 'tousBonnes';
+export const QUI_REPOND_CASE: QuiRepondCase[] = ['actif', 'tousRapide', 'tousBonnes'];
 export type Difficulte = 'facile' | 'moyen' | 'difficile';
 export const DIFFICULTES: Difficulte[] = ['facile', 'moyen', 'difficile'];
 
@@ -124,6 +128,8 @@ export interface CasePlateau {
   libelle?: string;
   /** case qui pose une question : difficulté (multiplie les points, fait avancer plus ou moins) — « moyen » par défaut */
   difficulte?: Difficulte;
+  /** case blind test : qui répond (absent = le pion actif) */
+  qui?: QuiRepondCase;
 }
 
 export interface Equipe { id: string; nom: string; couleur: string }

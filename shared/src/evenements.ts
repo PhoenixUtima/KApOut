@@ -85,6 +85,8 @@ export interface PionPlateau {
   tours: number;
   /** dernier déplacement, case par case (sans la case de départ), pour l'animation */
   trajet: { id: number; cases: number[] } | null;
+  /** tombé sur une case « aléatoire » : au prochain jet de dé, il ira sur une case question au hasard à portée du dé */
+  aleatoire?: boolean;
 }
 export type CaseVue = { type: TypeCase; effet?: number; libelle?: string; aQuestion: boolean; difficulte?: Difficulte };
 
@@ -143,7 +145,7 @@ export interface EtatPlateau {
   /** règles automatiques activées */
   auto: boolean;
   /** dernier effet appliqué automatiquement (bonus, malus, récompense) — affiché en bandeau */
-  evenement: { id: number; pion: string; type: 'bonus' | 'malus' | 'recompense' | 'de'; cases: number } | null;
+  evenement: { id: number; pion: string; type: 'bonus' | 'malus' | 'recompense' | 'de' | 'aleatoire'; cases: number } | null;
 }
 
 /** durées possibles de l'enchaînement automatique (secondes) */

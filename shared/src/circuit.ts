@@ -229,7 +229,7 @@ function essaiCarre(): CircuitPlateau {
 
 /* ---------------- cases au hasard ---------------- */
 
-const TIRAGE_TYPES: [TypeCase, number][] = [['question', 50], ['bonus', 10], ['malus', 9], ['vs', 8], ['tousRapide', 6], ['cible', 6], ['tousBonnes', 6], ['vide', 5]];
+const TIRAGE_TYPES: [TypeCase, number][] = [['question', 50], ['bonus', 10], ['malus', 9], ['vs', 8], ['tousRapide', 6], ['cible', 6], ['tousBonnes', 6], ['aleatoire', 4], ['vide', 5]];
 const TIRAGE_DIFFICULTES: [Difficulte, number][] = [['facile', 30], ['moyen', 45], ['difficile', 25]];
 function tirer<T>(t: [T, number][], alea: Alea): T {
   let r = alea() * t.reduce((s, [, p]) => s + p, 0);

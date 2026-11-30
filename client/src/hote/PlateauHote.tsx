@@ -45,7 +45,7 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
     dernierEvt.current = e.id;
     if (e.type === 'de') return;
     setBandeau(e);
-    if (son) (e.type === 'malus' ? sons.incorrect() : sons.correct());
+    if (son) (e.type === 'malus' ? sons.incorrect() : e.type === 'aleatoire' ? sons.swoosh() : sons.correct());
     const t = setTimeout(() => setBandeau(null), 2300);
     return () => clearTimeout(t);
   }, [pl.evenement?.id]); // eslint-disable-line
@@ -301,8 +301,8 @@ export function PlateauHote({ vue, socket, controles, son }: PropsEcran) {
       <AnimatePresence>
         {bandeau && (() => {
           const p = pl.pions.find((x) => x.id === bandeau.pion);
-          const couleur = bandeau.type === 'malus' ? '#e21b3c' : bandeau.type === 'bonus' ? '#1368ce' : '#26890c';
-          const texte = bandeau.type === 'malus' ? T.plateau.malus(bandeau.cases) : bandeau.type === 'bonus' ? T.plateau.bonus(bandeau.cases) : T.plateau.recompense(bandeau.cases);
+          const couleur = bandeau.type === 'malus' ? '#e21b3c' : bandeau.type === 'bonus' ? '#1368ce' : bandeau.type === 'aleatoire' ? '#3d4fc4' : '#26890c';
+          const texte = bandeau.type === 'malus' ? T.plateau.malus(bandeau.cases) : bandeau.type === 'bonus' ? T.plateau.bonus(bandeau.cases) : bandeau.type === 'aleatoire' ? T.plateau.aleatoire : T.plateau.recompense(bandeau.cases);
           return (
             <motion.div key={bandeau.id} initial={{ scaleX: 0, opacity: 0 }} animate={{ scaleX: 1, opacity: 1 }} exit={{ opacity: 0, y: -20 }}
               className="pointer-events-none absolute left-1/2 top-[38%] z-30 -translate-x-1/2 panneau-couleur px-[4vmin] py-[2vmin] text-center" style={{ ['--c' as any]: couleur }}>

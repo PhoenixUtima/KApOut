@@ -105,6 +105,8 @@ export class Partie {
   private de = { valeur: null as number | null, lancement: 0, manuel: false };
   private toursFaits = new Map<string, number>();
   private trajets = new Map<string, { id: number; cases: number[] }>();
+  /** pions tombés sur une case « aléatoire » : leur prochain jet de dé les mène sur une case question au hasard */
+  private aleatoires = new Set<string>();
   private numTrajet = 0;
   private formesEquipes = new Map<string, FormePion>();
   /** règles automatiques : dé déjà lancé pour ce tour, dernier effet affiché */
@@ -250,6 +252,7 @@ export class Partie {
     this.tokens.delete(j.token);
     this.bannis.add(j.token);
     this.positions.delete(id);
+    this.aleatoires.delete(id);
     if (this.actif === id) this.actif = null;
     this.retirerDeLaFile(id);
     this.changement({ hote: true, joueurs: 'tous' });
@@ -772,7 +775,7 @@ export class Partie {
     }
     return [...this.joueurs.values()].map((j) => ({ id: j.id, nom: j.pseudo, couleur: j.couleur, position: this.positions.get(j.id) || 0, score: j.score, ...this.infosPion(j.id), forme: j.forme }));
   }
-  private infosPion(id: string) { return { tours: this.toursFaits.get(id) || 0, trajet: this.trajets.get(id) || null }; }
+  private infosPion(id: string) { return { tours: this.toursFaits.get(id) || 0, trajet: this.trajets.get(id) || null, ...(this.aleatoires.has(id) ? { aleatoire: true } : {}) }; }
 
   /** le joueur choisit la forme de son pion (en équipe : la forme de l'équipe = le dernier choix d'un membre) */
   choisirPion(id: string, forme: unknown) {
@@ -790,6 +793,7 @@ export class Partie {
   /** déplace un pion le long du chemin (case par case) ; renvoie le nombre de cases parcourues */
   private bouger(pion: string, d: { cases: number[]; arrivee: number; tours: number }): number {
     this.positions.set(pion, d.arrivee);
+    if (this.quiz.plateau!.cases[d.arrivee]?.type === 'aleatoire') this.aleatoires.add(pion);
     if (d.tours) this.toursFaits.set(pion, (this.toursFaits.get(pion) || 0) + d.tours);
     if (d.cases.length) this.trajets.set(pion, { id: ++this.numTrajet, cases: d.cases });
     const t = this.toursFaits.get(pion) || 0;
@@ -894,6 +898,11 @@ export class Partie {
    * Circuit : si le chemin se sépare, le pion qui se déplace choisit sa case (tirage au sort s'il tarde, en règles auto).
    */
   private deplacerAuto(pion: string, n: number, type: TypeDeplacement, suite: (pas: number) => void = () => {}): void {
+    // case « aléatoire » : ce jet de dé mène sur une case question tirée au hasard parmi celles à portée du dé
+    if (type === 'de' && n > 0 && this.aleatoires.delete(pion)) {
+      const t = this.trajetAleatoire(pion, n);
+      if (t) return this.appliquerDeplacement(pion, t, n, type, suite);
+    }
     const options = this.trajetsPossibles(pion, n, type);
     if (options.length > 1) {
       const auto = this.quiz.plateau!.auto;
@@ -908,6 +917,23 @@ export class Partie {
       return;
     }
     this.appliquerDeplacement(pion, options[0], n, type, suite);
+  }
+  /** case question au hasard parmi celles à n cases ou moins (circuit : dans toutes les directions) ; null s'il n'y en a pas */
+  private trajetAleatoire(pion: string, n: number): Trajet | null {
+    const pl = this.quiz.plateau!;
+    const pos = this.positions.get(pion) || 0;
+    let options: Trajet[];
+    if (this.circuit) options = casesAtteignables(this.circuit, pos, n, this.voisins!);
+    else {
+      const parArrivee = new Map<number, Trajet>();
+      for (let k = 1; k <= n; k++) {
+        const t = deplacement(pos, k, pl.cases.length, { exacte: pl.objectif.arriveeExacte, boucle: this.boucle });
+        if (t.arrivee !== pos && !parArrivee.has(t.arrivee)) parArrivee.set(t.arrivee, t);
+      }
+      options = [...parArrivee.values()];
+    }
+    const questions = options.filter((t) => estCaseQuestion(pl.cases[t.arrivee]?.type));
+    return questions.length ? questions[randomInt(questions.length)] : null;
   }
   private appliquerDeplacement(pion: string, t: Trajet, n: number, type: TypeDeplacement, suite: (pas: number) => void) {
     const pas = this.bouger(pion, t);
@@ -950,6 +976,12 @@ export class Partie {
     if (this.phase !== 'plateau' || !this.actif || this.gagnant) return;
     const c = this.quiz.plateau!.cases[this.positions.get(this.actif) || 0];
     if (estCaseQuestion(c?.type) && this.questions.length) return this.poserQuestionPlateau({});
+    if (c?.type === 'aleatoire') {
+      this.aleatoires.add(this.actif);
+      this.evenement = { id: (this.evenement?.id || 0) + 1, pion: this.actif, type: 'aleatoire', cases: 0 };
+      this.changement();
+      return this.minuter(DUREE_EFFET, () => this.plateauTourSuivant());
+    }
     if (c?.type === 'cible' && c.effet) return this.demanderChoix('cible', c.effet);
     if ((c?.type === 'bonus' || c?.type === 'malus') && c.effet) {
       this.deplacerAuto(this.actif, c.type === 'bonus' ? Math.abs(c.effet) : -Math.abs(c.effet), c.type, (pas) => {
@@ -1029,6 +1061,7 @@ export class Partie {
     this.arreterMinuteur();
     this.choixPlateau = null;
     if (this.phase === 'plateau') this.actif = pion;
+    this.aleatoires.delete(pion);   // le déplacement du tour remplace le jet de dé (la case d'arrivée peut le remettre)
     const depart = this.positions.get(pion) || 0;
     const pas = this.bouger(pion, this.circuit ? cheminCircuit(this.circuit, depart, position, this.voisins!) : cheminVers(depart, position, this.quiz.plateau!.cases.length, this.boucle));
     this.verifierVictoire();
@@ -1047,6 +1080,7 @@ export class Partie {
     // qui répond, selon la case
     let mode: ModeQuestionPlateau = 'actif';
     if (c?.type === 'tousRapide' || c?.type === 'tousBonnes') mode = c.type;
+    else if (c?.type === 'blindtest' && c.qui && c.qui !== 'actif') mode = c.qui;
     else if (c?.type === 'vs' && this.actif) {
       const autres = this.ciblesPossibles('vs');
       if (autres.length) {

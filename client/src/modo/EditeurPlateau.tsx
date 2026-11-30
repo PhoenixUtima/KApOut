@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   type Quiz, type TypeCase, type ReglagePlateau, type Difficulte, DIFFICULTES, redimensionnerPlateau, COULEURS_EQUIPES, nouvelId, TYPES_CASE, estCaseQuestion,
-  estCircuit, changerObjectif, genererPlateauCircuit, casesAuHasardPlateau, conflitsEffets, corrigerConflits, CIRCUIT_MIN, CIRCUIT_MAX, TRAVERSES_MAX
+  estCircuit, changerObjectif, QUI_REPOND_CASE, genererPlateauCircuit, casesAuHasardPlateau, conflitsEffets, corrigerConflits, CIRCUIT_MIN, CIRCUIT_MAX, TRAVERSES_MAX
 } from '@kapout/shared';
 import { T } from '../i18n';
 import { Plateau, Losanges, COULEUR_DIFFICULTE } from '../composants/Plateau';
@@ -45,7 +45,7 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
             <div className="mb-2 flex items-center justify-between font-black"><span>{T.plateau.caseN(sel + 1)}</span><button className="text-gray-400" onClick={() => setSel(null)}>✕</button></div>
             <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.typeCase}</label>
             <select className="champ mb-3" disabled={fixe} value={c.type}
-              onChange={(e) => { const t = e.target.value as TypeCase; majCase(sel, { type: t, effet: t === 'bonus' ? Math.abs(c.effet || 2) : t === 'malus' ? -Math.abs(c.effet || 2) : t === 'cible' ? (c.effet || -2) : undefined }); }}>
+              onChange={(e) => { const t = e.target.value as TypeCase; majCase(sel, { type: t, effet: t === 'bonus' ? Math.abs(c.effet || 2) : t === 'malus' ? -Math.abs(c.effet || 2) : t === 'cible' ? (c.effet || -2) : undefined, qui: t === 'blindtest' ? c.qui : undefined }); }}>
               {TYPES.filter((t) => fixe || (t !== 'depart' && t !== 'arrivee')).map((t) => <option key={t} value={t}>{T.plateauEditeur.types[t]}</option>)}
             </select>
             {conflits.includes(sel) && <p className="-mt-2 mb-3 border-l-4 border-k-rouge bg-red-50 px-2 py-1 text-xs font-bold text-k-rouge">{T.plateauEditeur.conflitCase}</p>}
@@ -70,6 +70,19 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
                   onChange={(e) => { const v = Math.max(1, Math.min(20, +e.target.value || 1)); majCase(sel, { effet: c.type === 'malus' || (c.type === 'cible' && (c.effet || -1) < 0) ? -v : v }); }} />
               </>
             )}
+            {c.type === 'blindtest' && (
+              <>
+                <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.quiRepond}</label>
+                <div className="mb-3 flex flex-col gap-1">
+                  {QUI_REPOND_CASE.map((q) => (
+                    <button key={q} type="button" onClick={() => majCase(sel, { qui: q === 'actif' ? undefined : q })}
+                      className={'border-2 px-2 py-1.5 text-left text-xs font-black ' + ((c.qui || 'actif') === q ? 'border-k-violet bg-k-violet text-white' : 'border-gray-200 text-gray-600')}>
+                      {T.plateauEditeur.qui[q]}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             {estCaseQuestion(c.type) && (
               <>
                 <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.difficulte}</label>
@@ -77,7 +90,7 @@ export function EditeurPlateau({ quiz, modifier }: Props) {
                 <p className="mb-3 mt-1 text-xs font-bold text-gray-400">{T.plateauEditeur.difficulteAide}</p>
               </>
             )}
-            {c.type !== 'vide' && c.type !== 'cible' && (
+            {c.type !== 'vide' && c.type !== 'cible' && c.type !== 'aleatoire' && (
               <>
                 <label className="mb-1 block text-sm font-black text-gray-600">{T.plateauEditeur.question}</label>
                 <select className="champ mb-3" value={c.questionId || ''} onChange={(e) => majCase(sel, { questionId: e.target.value || null })}>

@@ -474,6 +474,7 @@ function EcranPlateau({ vue }: { vue: VueJoueur }) {
           {T.plateau.lancerMonDe}
         </motion.button>
       )}
+      {!ch && p?.pions.find((x) => x.id === p.monPion)?.aleatoire && <p className="mt-3 bg-[#3d4fc4] px-4 py-2 font-black text-white">{T.plateau.pionAleatoire}</p>}
       {p && geo && (
         <>
           {!ch && <p className="mt-2 font-black opacity-90">{T.joueur.caseActuelle(p.position + 1, p.nbCases)}</p>}

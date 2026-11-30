@@ -131,6 +131,8 @@ export const fr = {
     exacte: 'arrivée exacte', tourN: (n: number, max?: number) => max ? `Tour ${Math.min(n, max)} / ${max}` : `Tour ${n}`,
     gagne: 'remporte la partie !', voirPodium: 'Voir le podium', continuer: 'Continuer à jouer',
     recompense: (n: number) => `Récompense : avancer de ${n}`, espace: 'Espace',
+    aleatoire: 'Case aléatoire : au prochain lancer, direction une case question au hasard !',
+    pionAleatoire: 'Prochain lancer : une case question au hasard',
     reglesAuto: 'Règles automatiques : dé → la case décide (question, bonus, malus) → joueur suivant. Les boutons ci-dessous permettent de corriger à la main.', points: (x: number) => `points ×${x.toLocaleString('fr-FR')}`,
     difficulte: 'Difficulté', gagnant: (n: string) => `${n} a gagné !`,
     // cases spéciales
@@ -227,7 +229,7 @@ export const fr = {
     types: {
       depart: 'Départ', question: 'Question (joueur par joueur)', bonus: 'Bonus', malus: 'Malus', vide: 'Case libre', arrivee: 'Arrivée',
       cible: 'Bonus / malus sur quelqu’un', vs: 'VS (duel)', tousRapide: 'Tout le monde : le plus rapide', tousBonnes: 'Tout le monde : bonnes réponses',
-      blindtest: 'Blind test'
+      blindtest: 'Blind test', aleatoire: 'Aléatoire'
     } as Record<string, string>,
     typesAide: {
       question: 'Seul le pion dont c’est le tour répond.',
@@ -235,7 +237,14 @@ export const fr = {
       vs: 'Le joueur affronte un autre pion : le plus rapide des deux à bien répondre gagne les points et la récompense. Le perdant ne gagne rien : il recule (objectif arrivée), perd 1/4 des points du gagnant (objectif points), ou les deux (objectif tours).',
       tousRapide: 'Tout le monde répond : seul le plus rapide à bien répondre marque et avance de la récompense.',
       tousBonnes: 'Tout le monde répond : chaque bonne réponse marque ses points, mais personne n’avance.',
-      blindtest: 'Seul le pion dont c’est le tour répond, à un blind test du niveau de la case (les cases question ne tirent jamais de blind test).'
+      blindtest: 'Un blind test du niveau de la case (les cases question ne tirent jamais de blind test). Choisis ci-dessous qui répond.',
+      aleatoire: 'Au prochain lancer de dé de ce joueur, son pion part sur une case question tirée au hasard parmi celles à portée du dé.'
+    } as Record<string, string>,
+    quiRepond: 'Qui répond ?',
+    qui: {
+      actif: 'Perso : seul le pion dont c’est le tour',
+      tousRapide: 'Ensemble : le plus rapide à trouver gagne',
+      tousBonnes: 'Ensemble : chaque bonne réponse marque'
     } as Record<string, string>,
     sens: 'Effet', faitAvancer: 'Bonus (fait avancer)', faitReculer: 'Malus (fait reculer)',
     vsAdversaire: 'Adversaire des cases VS', vsChoix: 'Choisi par le joueur (sur son téléphone)', vsHasard: 'Tiré au hasard',
