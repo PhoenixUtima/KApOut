@@ -201,8 +201,9 @@ export interface VueJoueur {
     pourQui?: string;               // plateau : nom du pion qui répond
     blindtest?: { mode: ModeBlindTest; deviner: DevinerBlindTest; tempsMs: number };
   } | null;
-  /** blind test en mode buzzer : sa place dans la file (1 = il a la main), refusé, qui a la main */
-  buzz?: { rang: number | null; refuse: boolean; peutBuzzer: boolean; main: string | null } | null;
+  /** blind test en mode buzzer : sa place dans la file (1 = il a la main), éliminé (refusé en relance « unique »),
+   *  rate = nombre de refus quand il peut rebuzzer (bourrin / cooldown), attente = ms avant de pouvoir rebuzzer (cooldown), qui a la main */
+  buzz?: { rang: number | null; refuse: boolean; rate?: number; attente?: number; peutBuzzer: boolean; main: string | null } | null;
   aRepondu: boolean;
   resultat?: {
     correcte: boolean | null; points: number; bonus: number; serie: number;

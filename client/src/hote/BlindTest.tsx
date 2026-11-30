@@ -73,7 +73,7 @@ function FileBuzzer({ bt, socket, controles, deviner }: { bt: EtatBlindTestHote;
         {bt.refuses.length > 0 && (
           <>
             <div className="mt-[0.6vmin] text-[1.8vmin] font-black uppercase opacity-60">{T.blindtest.refuses}</div>
-            {bt.refuses.map((l) => <div key={l.id} className="flex justify-between text-[2vmin] font-bold line-through opacity-50"><span className="truncate">{l.pseudo}</span><span>{T.blindtest.delai(l.delaiMs)}</span></div>)}
+            {bt.refuses.map((l, i) => <div key={l.id + ':' + i} className="flex justify-between text-[2vmin] font-bold line-through opacity-50"><span className="truncate">{l.pseudo}</span><span>{T.blindtest.delai(l.delaiMs)}</span></div>)}
           </>
         )}
       </div>

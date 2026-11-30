@@ -37,6 +37,7 @@ export const fr = {
     erreurIA: 'L’IA n’a pas pu répondre. Réessaie.',
     introuvable: 'Introuvable.',
     dejaBuzze: 'Tu as déjà buzzé sur ce morceau.',
+    patiente: 'Patiente encore un peu avant de rebuzzer.',
     sonInvalide: 'Ce fichier n’est pas un fichier audio (mp3, ogg, wav…).',
     sonTropGrand: 'Fichier audio trop gros (25 Mo au maximum).'
   },
@@ -383,6 +384,14 @@ export const fr = {
     bareme: 'Points', baremes: { fixe: 'Points fixes', degressif: 'Dégressifs selon le rang du buzz' },
     baremeAide: 'Dégressifs : 1er à buzzer 100 %, 2e 75 %, 3e 50 %, puis 25 %.',
     points: 'Points d’une bonne réponse', penalite: 'Pénalité en cas de mauvaise réponse', penaliteAide: '0 = pas de pénalité.',
+    relance: 'Après un refus', relances: { unique: 'Chance unique', bourrin: 'Bourrin', cooldown: 'Cooldown' },
+    relancesAide: {
+      unique: 'Un joueur refusé ne peut plus buzzer sur ce morceau.',
+      bourrin: 'Un joueur refusé peut rebuzzer tout de suite (il repasse en fin de file).',
+      cooldown: 'Un joueur refusé peut rebuzzer après le délai choisi.'
+    },
+    delaiRelance: 'Délai avant de rebuzzer (s)',
+    penaliteRelance: 'La pénalité compte à chaque refus.',
     // pendant la partie
     ecoutez: 'Écoutez bien…', extraitTermine: 'Fin de l’extrait', lancerAudio: 'Lancer l’audio',
     lancerAudioAide: 'Le navigateur a bloqué la lecture automatique : clique pour lancer l’extrait.',
@@ -404,6 +413,7 @@ export const fr = {
     // téléphone
     buzz: 'BUZZ !', place: (n: number) => (n === 1 ? '1er' : `${n}e`), tuEsDansFile: (n: number) => n === 1 ? 'À toi ! Réponds à voix haute' : `Tu es ${n}e dans la file`,
     mainA: (p: string) => `${p} a la main…`, refuse: 'Raté ! Tu ne peux plus buzzer sur ce morceau.',
+    rateRetente: 'Raté ! Tu peux retenter', rateAttends: 'Raté ! Patiente avant de rebuzzer',
     ecouteEcran: 'Écoute l’extrait…', titreJoueur: 'Titre', artisteJoueur: 'Artiste', presque: 'Presque !'
   },
   majs: {

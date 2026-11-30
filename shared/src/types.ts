@@ -28,14 +28,22 @@ export const DEVINER_BLINDTEST: DevinerBlindTest[] = ['titre', 'artiste', 'les2'
 export type SourceAudio = { type: 'youtube'; id: string } | { type: 'fichier'; src: string };
 export const DUREES_EXTRAIT = [5, 10, 15, 20, 30, 45, 60] as const;
 
+/** relance après un refus : unique = plus de buzz ; bourrin = rebuzz tout de suite ; cooldown = rebuzz après un délai */
+export type RelanceBuzzer = 'unique' | 'bourrin' | 'cooldown';
+export const RELANCES_BUZZER: RelanceBuzzer[] = ['unique', 'bourrin', 'cooldown'];
+
 export interface ReglageBuzzer {
   /** l'extrait se met en pause quand un joueur a la main (et reprend si la file se vide) */
   pauseAudio: boolean;
   /** fixe : mêmes points pour tous ; degressif : moins de points selon le rang d'arrivée du buzz */
   bareme: 'fixe' | 'degressif';
   points: number;
-  /** points retirés pour une mauvaise réponse (0 = aucune pénalité) */
+  /** points retirés pour une mauvaise réponse (0 = aucune pénalité) ; compte à chaque refus */
   penalite: number;
+  /** un joueur refusé peut-il rebuzzer sur la même carte ? (absent dans un ancien quiz = unique) */
+  relance: RelanceBuzzer;
+  /** cooldown : secondes d'attente avant de pouvoir rebuzzer */
+  delaiRelance: number;
 }
 
 export interface ReglageBlindTest {

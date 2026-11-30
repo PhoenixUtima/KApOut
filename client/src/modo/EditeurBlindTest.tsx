@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react';
 import {
   DUREES_EXTRAIT, MODES_BLINDTEST, DEVINER_BLINDTEST, aDeviner, idYoutube, lireMinutes, ecrireMinutes, devinerDepuisTitreVideo,
-  miniatureYoutube, blindTestParDefaut, type Question, type ReglageBlindTest
+  miniatureYoutube, blindTestParDefaut, RELANCES_BUZZER, DELAI_RELANCE_MIN, DELAI_RELANCE_MAX,
+  type Question, type ReglageBlindTest, type RelanceBuzzer
 } from '@kapout/shared';
 import { T, erreur as texteErreur } from '../i18n';
 import { api, urlMedia } from '../lib/api';
@@ -195,6 +196,20 @@ export function EditeurBlindTest({ q, onChange, notifier }: Props) {
             </label>
           </div>
           <p className="mt-2 text-xs font-bold text-gray-400">{b.buzzer.bareme === 'degressif' ? T.blindtest.baremeAide : ''} {T.blindtest.penaliteAide}</p>
+          <div className="mt-3 grid grid-cols-3 gap-3">
+            <label className="col-span-2 flex flex-col text-sm font-black text-gray-600">{T.blindtest.relance}
+              <select className="champ mt-1" value={b.buzzer.relance ?? 'unique'} onChange={(e) => maj({ buzzer: { ...b.buzzer, relance: e.target.value as RelanceBuzzer } })}>
+                {RELANCES_BUZZER.map((r) => <option key={r} value={r}>{T.blindtest.relances[r]}</option>)}
+              </select>
+            </label>
+            {b.buzzer.relance === 'cooldown' && (
+              <label className="flex flex-col text-sm font-black text-gray-600">{T.blindtest.delaiRelance}
+                <input type="number" min={DELAI_RELANCE_MIN} max={DELAI_RELANCE_MAX} step={1} className="champ mt-1" value={b.buzzer.delaiRelance ?? 5}
+                  onChange={(e) => maj({ buzzer: { ...b.buzzer, delaiRelance: Math.max(DELAI_RELANCE_MIN, Math.min(DELAI_RELANCE_MAX, Math.round(+e.target.value || DELAI_RELANCE_MIN))) } })} />
+              </label>
+            )}
+          </div>
+          <p className="mt-2 text-xs font-bold text-gray-400">{T.blindtest.relancesAide[b.buzzer.relance ?? 'unique']} {(b.buzzer.relance ?? 'unique') !== 'unique' && b.buzzer.penalite > 0 ? T.blindtest.penaliteRelance : ''}</p>
         </div>
       )}
 

@@ -1,5 +1,5 @@
 // Saisies du téléphone pour les types texte / nuage, curseur et puzzle
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DndContext, PointerSensor, TouchSensor, KeyboardSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -49,8 +49,22 @@ export function SaisieBlindTest({ deviner, onEnvoyer, erreur }: { deviner: 'titr
   );
 }
 
+/** ms restantes d'une attente reçue du serveur (recalée à chaque nouvelle valeur), mises à jour 5 fois par seconde */
+function useCompteARebours(ms: number): number {
+  const [reste, setReste] = useState(ms);
+  useEffect(() => {
+    setReste(ms);
+    if (ms <= 0) return;
+    const fin = Date.now() + ms;
+    const t = setInterval(() => { const r = Math.max(0, fin - Date.now()); setReste(r); if (r <= 0) clearInterval(t); }, 200);
+    return () => clearInterval(t);
+  }, [ms]);
+  return reste;
+}
+
 /** blind test, buzzer : gros bouton plein écran, puis la place dans la file */
-export function BoutonBuzz({ buzz, onBuzz, erreur }: { buzz: { rang: number | null; refuse: boolean; peutBuzzer: boolean; main: string | null }; onBuzz: () => void; erreur?: string }) {
+export function BoutonBuzz({ buzz, onBuzz, erreur }: { buzz: { rang: number | null; refuse: boolean; rate?: number; attente?: number; peutBuzzer: boolean; main: string | null }; onBuzz: () => void; erreur?: string }) {
+  const attente = useCompteARebours(buzz.attente || 0);
   if (buzz.refuse) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
@@ -68,11 +82,14 @@ export function BoutonBuzz({ buzz, onBuzz, erreur }: { buzz: { rang: number | nu
       </div>
     );
   }
+  // cooldown : le bouton reste grisé pendant le compte à rebours (le serveur renvoie la vue quand il est fini)
+  const enAttente = attente > 0;
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
-      <button type="button" disabled={!buzz.peutBuzzer} onPointerDown={() => { if (buzz.peutBuzzer) onBuzz(); }}
+      {!!buzz.rate && <p className="text-2xl font-black texte-ombre">{enAttente ? T.blindtest.rateAttends : T.blindtest.rateRetente}</p>}
+      <button type="button" disabled={!buzz.peutBuzzer || enAttente} onPointerDown={() => { if (buzz.peutBuzzer && !enAttente) onBuzz(); }}
         className="bouton-buzz flex aspect-square w-[min(80vw,60vh)] items-center justify-center rounded-full border-[10px] border-white/85 bg-[#e21b3c] text-6xl font-black text-white texte-ombre disabled:opacity-50">
-        {T.blindtest.buzz}
+        {enAttente ? Math.ceil(attente / 1000) : T.blindtest.buzz}
       </button>
       {buzz.main && <p className="text-lg font-black">{T.blindtest.mainA(buzz.main)}</p>}
       {erreur && <p className="font-bold">{erreur}</p>}

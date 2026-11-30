@@ -25,7 +25,7 @@ interface ReponseEnregistree {
   /** blind test : titre / artiste trouvés */
   detail?: Detail | null;
   /** blind test en mode buzzer : rang d'arrivée du buzz et part des points accordée par l'animateur (0 = refusé) */
-  buzz?: { rang: number; fraction: number };
+  buzz?: { rang: number; fraction: number; /** nombre de refus sur la carte (bourrin / cooldown : peut dépasser 1) */ refus?: number };
 }
 interface ResultatQuestion {
   correcte: boolean | null; points: number; bonus: number; serie: number; repondu: boolean; detail?: Detail | null;
@@ -310,7 +310,8 @@ export class Partie {
       this.question = { ...this.question, reponses: melanger(this.question.reponses!) };
     }
     this.stats = null; this.correction = null;
-    this.buzz.vider(); this.lectureExtrait = 0; this.restantMain = null;
+    const rb = this.question.type === 'blindtest' ? this.question.blindtest?.buzzer : undefined;
+    this.buzz.vider(rb?.relance, rb?.delaiRelance); this.lectureExtrait = 0; this.restantMain = null;
     for (const j of this.joueurs.values()) j.resultat = null;
     this.puzzleMelange = undefined;
     if (this.question.type === 'puzzle') {
@@ -405,8 +406,8 @@ export class Partie {
     if (this.phase !== 'reponses' || this.pause) return;
     const att = this.attendus();
     if (this.estBuzzer) {
-      // buzzer : la carte se termine quand tout le monde a été refusé (ou par validation / fin du temps)
-      if (att.length > 0 && !this.buzz.main && att.every((j) => this.buzz.estRefuse(j.id))) this.terminerQuestion();
+      // buzzer : la carte se termine quand tout le monde est éliminé (relance « unique »), ou par validation / fin du temps
+      if (att.length > 0 && !this.buzz.main && att.every((j) => this.buzz.estElimine(j.id))) this.terminerQuestion();
       return;
     }
     if (att.length > 0 && att.every((j) => j.reponses.has(this.numero))) this.terminerQuestion();
@@ -422,7 +423,7 @@ export class Partie {
     if (!this.estEligible(id)) return { erreur: 'pasTonTour' };
     const avaitMain = !!this.buzz.main;
     const rang = this.buzz.buzzer(id, Date.now() - this.debutReponses);
-    if (rang == null) return { erreur: 'dejaBuzze' };
+    if (rang == null) return { erreur: this.buzz.attente(id) > 0 ? 'patiente' : 'dejaBuzze' };
     if (!avaitMain) this.prendreMain();
     this.changement();
     return { rang };
@@ -465,8 +466,15 @@ export class Partie {
 
   /** l'animateur refuse : la main passe au suivant de la file ; file vide → les autres peuvent buzzer, le chrono repart */
   buzzRefuser() {
-    if (!this.estBuzzer || this.phase !== 'reponses' || !this.buzz.refuser()) return;
+    const refuse = this.estBuzzer && this.phase === 'reponses' ? this.buzz.refuser() : null;
+    if (!refuse) return;
     if (!this.buzz.main) this.rendreMain();
+    // cooldown : prévenir le téléphone du refusé quand il peut rebuzzer
+    const attente = this.buzz.attente(refuse.id);
+    if (attente > 0) {
+      const n = this.numero;
+      setTimeout(() => { if (this.numero === n && this.phase === 'reponses') this.changement(); }, attente + 50);
+    }
     this.changement();
     this.verifierToutLeMondeARepondu();
   }
@@ -483,9 +491,11 @@ export class Partie {
     const limite = q.temps * 1000;
     if (q.type === 'blindtest' && q.blindtest && q.blindtest.mode !== 'qcm') {
       if (q.blindtest.mode === 'buzzer') {
-        const b = rep.buzz!;
-        if (b.fraction <= 0) return { correcte: false, points: -q.blindtest.buzzer.penalite, detail: rep.detail };
-        return { correcte: true, points: pointsBuzzer(q.blindtest, b.rang, b.fraction, q.points), detail: rep.detail };
+        const b = rep.buzz!, perte = q.blindtest.buzzer.penalite * Math.max(1, b.refus ?? 1);
+        if (b.fraction <= 0) return { correcte: false, points: -perte, detail: rep.detail };
+        // bonne réponse après un ou plusieurs refus (bourrin / cooldown) : chaque refus coûte la pénalité, jamais sous 0
+        const pts = pointsBuzzer(q.blindtest, b.rang, b.fraction, q.points);
+        return { correcte: true, points: Math.max(0, pts - (b.refus ? perte : 0)), detail: rep.detail };
       }
       const e = evaluerLibre(q.blindtest, rep.reponse as ReponseBlindTest);
       return { correcte: e.fraction > 0, points: Math.round(pointsReponse(rep.tempsMs, limite, q.points) * e.fraction), detail: { titre: e.titre, artiste: e.artiste } };
@@ -498,11 +508,14 @@ export class Partie {
   private enregistrerBuzz() {
     const ajouter = (b: Buzz, fraction: number, detail: Detail | null) => {
       const j = this.joueurs.get(b.id);
-      if (j) j.reponses.set(this.numero, { reponse: 'buzz', tempsMs: b.t, correcte: null, points: 0, bonus: 0, buzz: { rang: b.rang, fraction }, detail });
+      const refus = this.buzz.nbRefus(b.id);
+      if (j) j.reponses.set(this.numero, { reponse: 'buzz', tempsMs: b.t, correcte: null, points: 0, bonus: 0, buzz: { rang: b.rang, fraction, refus }, detail });
     };
     const v = this.buzz.valide;
-    if (v) ajouter(v, v.fraction, { titre: v.titre, artiste: v.artiste });
-    for (const b of this.buzz.refuses) ajouter(b, 0, null);
+    // une seule réponse par joueur : la validée si elle existe, sinon son premier refus (les refus sont comptés à part)
+    const vus = new Set<string>();
+    if (v) { ajouter(v, v.fraction, { titre: v.titre, artiste: v.artiste }); vus.add(v.id); }
+    for (const b of this.buzz.refuses) if (!vus.has(b.id)) { vus.add(b.id); ajouter(b, 0, null); }
   }
 
   /** fin du temps (ou tout le monde a répondu, ou « Passer ») : calcul des points */
@@ -535,7 +548,7 @@ export class Partie {
             rep.bonus = bonusSerie(j.serie);
           } else {
             j.serie = 0;
-            rep.points = Math.max(n.points, -j.score);   // pénalité du buzzer : le score ne descend pas sous 0
+            rep.points = Math.max(n.points, -j.score) || 0;   // (|| 0 : pas de « -0 ») pénalité du buzzer : le score ne descend pas sous 0
           }
         }
         // (question sans points : la série ne bouge pas)
@@ -1429,9 +1442,12 @@ export class Partie {
       };
       if (this.estBuzzer && this.phase === 'reponses') {
         const main = this.buzz.main;
+        const attente = this.buzz.attente(id);
         v.buzz = {
-          rang: this.buzz.position(id), refuse: this.buzz.estRefuse(id),
-          peutBuzzer: eligible && !this.pause && !this.buzz.aBuzze(id),
+          rang: this.buzz.position(id), refuse: this.buzz.estElimine(id),
+          rate: this.buzz.avecRelance && this.buzz.estRefuse(id) ? this.buzz.nbRefus(id) : 0,
+          attente: attente > 0 ? attente : 0,
+          peutBuzzer: eligible && !this.pause && this.buzz.peutBuzzer(id),
           main: main ? this.joueurs.get(main.id)?.pseudo ?? null : null
         };
       }

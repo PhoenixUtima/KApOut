@@ -111,6 +111,33 @@ describe('file du buzzer', () => {
     expect(f.buzzer('c', 400)).toBe(1);             // place dans la file (vide)
     expect(f.main?.rang).toBe(3);                   // rang d'arrivée, pour le barème dégressif
   });
+  it('bourrin : un refusé peut rebuzzer tout de suite, il repasse en fin de file', () => {
+    const f = new FileBuzz(); f.vider('bourrin', 5);
+    f.buzzer('a', 10); f.buzzer('b', 20);
+    expect(f.buzzer('a', 30)).toBeNull();           // déjà dans la file
+    f.refuser();
+    expect(f.estElimine('a')).toBe(false);
+    expect(f.buzzer('a', 40)).toBe(2);              // derrière b
+    expect(f.main?.id).toBe('b');
+    f.refuser(); f.refuser();
+    expect(f.nbRefus('a')).toBe(2);
+    expect(f.refuses.map((b) => b.id)).toEqual(['a', 'b', 'a']);
+  });
+  it('cooldown : un refusé attend le délai avant de rebuzzer', () => {
+    const f = new FileBuzz(); f.vider('cooldown', 3);
+    f.buzzer('a', 10, 1000);
+    f.refuser(2000);
+    expect(f.attente('a', 2500)).toBe(2500);
+    expect(f.buzzer('a', 20, 4999)).toBeNull();
+    expect(f.peutBuzzer('a', 5000)).toBe(true);
+    expect(f.buzzer('a', 30, 5000)).toBe(1);
+  });
+  it('chance unique (défaut et nouvelle carte) : un refusé est éliminé', () => {
+    const f = new FileBuzz(); f.vider('bourrin', 5); f.vider();
+    f.buzzer('a', 10); f.refuser();
+    expect(f.estElimine('a')).toBe(true);
+    expect(f.buzzer('a', 20)).toBeNull();
+  });
   it('validation partielle titre / artiste', () => {
     const f = new FileBuzz();
     f.buzzer('a', 10);
@@ -216,6 +243,35 @@ describe('partie blind test', () => {
     p.buzzer(b.joueur.id, 0);
     p.buzzRefuser();
     expect(p.phase).toBe('resultats');               // plus personne ne peut buzzer
+  });
+
+  it('buzzer bourrin : rebuzz après refus, la carte ne finit pas quand tout le monde a été refusé, pénalité à chaque refus', () => {
+    const p = new Partie('454545', quiz([carte(bt({ mode: 'buzzer' }, { relance: 'bourrin', penalite: 100, points: 1000 }), 20)]), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer(); vi.advanceTimersByTime(DUREE_ANNONCE + 5000);
+    p.buzzer(a.joueur.id, 0); p.buzzRefuser();
+    p.buzzer(b.joueur.id, 0); p.buzzRefuser();
+    expect(p.phase).toBe('reponses');                // tout le monde refusé mais peut rebuzzer
+    expect(p.vueJoueur(a.joueur.id)?.buzz).toMatchObject({ refuse: false, rate: 1, peutBuzzer: true });
+    p.buzzer(a.joueur.id, 0); p.buzzRefuser();
+    p.buzzer(a.joueur.id, 0); p.buzzValider(true, true);
+    expect(p.phase).toBe('resultats');
+    expect(p.vueJoueur(a.joueur.id)?.resultat).toMatchObject({ correcte: true, points: 800 });   // 1000 − 2 refus × 100
+    expect(p.vueJoueur(b.joueur.id)?.resultat?.points).toBe(0);                                   // jamais sous 0
+  });
+
+  it('buzzer cooldown : le téléphone voit l’attente, puis peut rebuzzer', () => {
+    const p = new Partie('464646', quiz([carte(bt({ mode: 'buzzer' }, { relance: 'cooldown', delaiRelance: 4 }), 60)]), deps());
+    const a = p.rejoindre('Alice'); const b = p.rejoindre('Bob');
+    if (!a.ok || !b.ok) throw new Error();
+    p.demarrer(); vi.advanceTimersByTime(DUREE_ANNONCE + 5000);
+    p.buzzer(a.joueur.id, 0); p.buzzRefuser();
+    expect(p.vueJoueur(a.joueur.id)?.buzz).toMatchObject({ refuse: false, rate: 1, attente: 4000, peutBuzzer: false });
+    expect(p.buzzer(a.joueur.id, 0)).toEqual({ erreur: 'patiente' });
+    vi.advanceTimersByTime(4000);
+    expect(p.vueJoueur(a.joueur.id)?.buzz).toMatchObject({ attente: 0, peutBuzzer: true });
+    expect(p.buzzer(a.joueur.id, 0)).toEqual({ rang: 1 });
   });
 
   it('buzzer : un joueur déconnecté est retiré de la file, la main passe au suivant', () => {

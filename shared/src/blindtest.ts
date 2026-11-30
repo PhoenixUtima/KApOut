@@ -1,16 +1,18 @@
 // KApOut — blind test : réglages par défaut, nettoyage, comparaison tolérante des réponses libres, barème du buzzer.
 // Code pur (sans dépendance) : utilisé par le serveur, l'éditeur et les tests.
 import type { ReglageBlindTest, ReponseBlindTest, Points, SourceAudio, DevinerBlindTest } from './types';
-import { DUREES_EXTRAIT, MODES_BLINDTEST, DEVINER_BLINDTEST } from './types';
+import { DUREES_EXTRAIT, MODES_BLINDTEST, DEVINER_BLINDTEST, RELANCES_BUZZER } from './types';
 
 export const QUESTION_BLINDTEST_DEFAUT = 'Quel est ce morceau ?';
 export const POINTS_BUZZER_DEFAUT = 1000;
+/** buzzer en cooldown : délai par défaut et bornes (secondes) */
+export const DELAI_RELANCE_DEFAUT = 5, DELAI_RELANCE_MIN = 1, DELAI_RELANCE_MAX = 60;
 
 export function blindTestParDefaut(): ReglageBlindTest {
   return {
     source: null, debut: 0, duree: 15, mode: 'qcm', deviner: 'les2',
     titre: '', artiste: '', variantesTitre: [], variantesArtiste: [], pochette: null,
-    buzzer: { pauseAudio: true, bareme: 'fixe', points: POINTS_BUZZER_DEFAUT, penalite: 0 }
+    buzzer: { pauseAudio: true, bareme: 'fixe', points: POINTS_BUZZER_DEFAUT, penalite: 0, relance: 'unique', delaiRelance: DELAI_RELANCE_DEFAUT }
   };
 }
 
@@ -45,7 +47,9 @@ export function nettoyerBlindTest(x: any): ReglageBlindTest {
       pauseAudio: b.pauseAudio !== false,
       bareme: b.bareme === 'degressif' ? 'degressif' : 'fixe',
       points: Math.round(borne(b.points, 0, 10000, POINTS_BUZZER_DEFAUT)),
-      penalite: Math.round(borne(b.penalite, 0, 10000, 0))
+      penalite: Math.round(borne(b.penalite, 0, 10000, 0)),
+      relance: RELANCES_BUZZER.includes(b.relance) ? b.relance : 'unique',
+      delaiRelance: Math.round(borne(b.delaiRelance, DELAI_RELANCE_MIN, DELAI_RELANCE_MAX, DELAI_RELANCE_DEFAUT))
     }
   };
 }
